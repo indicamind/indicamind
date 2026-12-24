@@ -327,9 +327,7 @@ const launch = {
       .fill("Saved local film");
     await page.getByRole("link", { name: "Projects", exact: true }).click();
     await page.locator("#websites").waitFor();
-    await page
-      .getByRole("link", { name: "Whiteboard Video", exact: true })
-      .click();
+    await page.getByRole("link", { name: "Video Editor", exact: true }).click();
     await page.waitForFunction(
       () => document.querySelector(".film-name")?.value === "Saved local film",
     );

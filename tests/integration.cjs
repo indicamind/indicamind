@@ -37,9 +37,7 @@ const baseUrl = process.env.TEST_BASE_URL || "http://127.0.0.1:4300";
       assert.equal(page.url(), editorUrl + suffix);
     }
     await page.goto(baseUrl, { waitUntil: "networkidle" });
-    await page
-      .getByRole("link", { name: "Whiteboard Video", exact: true })
-      .click();
+    await page.getByRole("link", { name: "Video Editor", exact: true }).click();
     await page
       .getByRole("link", { name: "Whiteboard & Cutter ↗", exact: true })
       .click();
