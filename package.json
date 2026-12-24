@@ -5,19 +5,29 @@
   "scripts": {
     "start": "ng serve --host 127.0.0.1 --port 4300",
     "dev": "npm start",
-    "build": "ng build"
+    "build": "ng build",
+    "test": "node scripts/test.cjs",
+    "postbuild": "node scripts/prepare-offline.cjs",
+    "test:offline": "node tests/offline.cjs",
+    "format": "prettier --write src scripts tests public/sw.js public/manifest.webmanifest",
+    "format:check": "prettier --check src scripts tests public/sw.js public/manifest.webmanifest"
   },
   "dependencies": {
     "@angular/common": "^20.3.0",
     "@angular/compiler": "^20.3.0",
     "@angular/core": "^20.3.0",
+    "@angular/forms": "^20.3.36",
     "@angular/platform-browser": "^20.3.0",
+    "@angular/router": "^20.3.36",
+    "mediabunny": "^1.51.0",
     "rxjs": "~7.8.2",
     "tslib": "^2.8.1"
   },
   "devDependencies": {
     "@angular/build": "^20.3.0",
     "@angular/cli": "^20.3.0",
+    "playwright": "^1.66.1",
+    "prettier": "^3.10.3",
     "typescript": "~5.9.2"
   }
 }

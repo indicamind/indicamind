@@ -1,0 +1,1516 @@
+<div
+  class="editor-app"
+  [attr.inert]="exportOpen() || helpOpen() ? '' : null"
+  (dragover)="allowDrop($event)"
+  (drop)="dropFiles($event)"
+>
+  <header class="studio-header">
+    <div class="studio-brand">
+      <span class="studio-mark" aria-hidden="true">▰</span
+      ><span>Indica Studio<small>YOUR IDEAS. YOUR DEVICE.</small></span>
+    </div>
+    <input
+      class="film-name"
+      aria-label="Film name"
+      [ngModel]="project().name"
+      (ngModelChange)="rename($event)"
+      [disabled]="!ready() || exporting() || busy()"
+    />
+    <div class="header-actions">
+      <span class="save-status" role="status"
+        ><i [class.unsaved]="status() !== 'Saved on this device'"></i>{{
+        status() }}</span
+      >
+      <button
+        class="subtle"
+        (click)="openProjects()"
+        aria-label="Open projects"
+      >
+        ▦ Projects
+      </button>
+      <button
+        class="subtle backup-button"
+        (click)="backup()"
+        [disabled]="!ready() || busy() || exporting()"
+        title="Download project and source media"
+      >
+        ↓ Backup
+      </button>
+      <button
+        class="primary export-trigger"
+        (click)="openExport()"
+        [disabled]="!duration() || busy() || recording() || capturePending()"
+      >
+        Export film <span>↗</span>
+      </button>
+    </div>
+  </header>
+  <div class="workspace-bar">
+    <div class="workspace-links">
+      <span class="workspace-active">Timeline editor</span
+      ><a routerLink="/whiteboard-video/whiteboard"
+        >Whiteboard &amp; Cutter ↗</a
+      >
+    </div>
+    <div class="workspace-meta">
+      <span class="local-indicator"><i></i> 100% on device</span
+      ><button
+        class="icon-button"
+        (click)="helpOpen.set(true)"
+        aria-label="Keyboard shortcuts"
+      >
+        ?
+      </button>
+    </div>
+  </div>
+
+  <main
+    class="editing-workspace"
+    [attr.inert]="!ready() || busy() || exporting() ? '' : null"
+  >
+    <aside class="asset-panel" aria-label="Project library">
+      <nav class="panel-tabs" aria-label="Editor library sections">
+        <button
+          [class.active]="panel() === 'media'"
+          (click)="panel.set('media')"
+        >
+          Media <span>{{ project().media.length }}</span>
+        </button>
+        <button
+          [class.active]="panel() === 'titles'"
+          (click)="panel.set('titles')"
+        >
+          Create
+        </button>
+        <button
+          [class.active]="panel() === 'projects'"
+          (click)="openProjects()"
+        >
+          Projects
+        </button>
+      </nav>
+      <div class="panel-content">
+        @if (panel() === 'media') {
+        <label class="import-button"
+          ><input
+            type="file"
+            accept="image/*,video/*,audio/*,.mkv,.mov"
+            multiple
+            (change)="importFiles($event)"
+            aria-label="Import media"
+          />＋ Import media</label
+        >
+        <p class="panel-hint">
+          Drop files here. Double-click a file to add it to the timeline.
+        </p>
+        <input
+          class="media-search"
+          type="search"
+          placeholder="Search your media…"
+          aria-label="Search media"
+          [ngModel]="search()"
+          (ngModelChange)="search.set($event)"
+        />
+        <div class="media-filters" aria-label="Filter media">
+          @for (filter of ['all','video','image','audio']; track filter)
+          {<button
+            [class.active]="mediaFilter() === filter"
+            (click)="mediaFilter.set(filter)"
+          >
+            {{ filter === 'all' ? 'All' : filter === 'video' ? 'Video' : filter
+            === 'image' ? 'Images' : 'Audio' }}</button
+          >}
+        </div>
+        <div class="media-grid">
+          @for (asset of filteredMedia(); track asset.id) {
+          <article
+            class="media-tile"
+            [class.selected]="selectedMedia() === asset.id"
+            draggable="true"
+            (dragstart)="dragMedia($event,asset)"
+            (click)="selectedMedia.set(asset.id)"
+            (dblclick)="addAsset(asset)"
+            tabindex="0"
+            (keydown.enter)="addAsset(asset)"
+            [attr.aria-label]="asset.name + ', ' + asset.kind"
+          >
+            <div class="asset-thumbnail">
+              @if (thumbnail(asset)) {
+              <img
+                [src]="thumbnail(asset)"
+                [alt]="asset.name"
+                draggable="false"
+              />
+              } @else {
+              <span class="asset-placeholder" aria-hidden="true"
+                >{{ asset.kind === 'audio' ? '≋' : '▶' }}</span
+              >
+              }
+              <span class="asset-kind"
+                >{{ asset.kind === 'image' ? 'IMG' : asset.kind === 'audio' ?
+                'AUD' : 'VID' }}</span
+              >
+              @if (asset.kind !== 'image') {<span class="asset-duration"
+                >{{ time(asset.duration) }}</span
+              >}
+              <button
+                class="add-asset"
+                (click)="$event.stopPropagation(); addAsset(asset)"
+                [attr.aria-label]="'Add ' + asset.name + ' to timeline'"
+              >
+                ＋
+              </button>
+            </div>
+            <strong [title]="asset.name">{{ asset.name }}</strong
+            ><small
+              >{{ asset.kind === 'image' ? asset.width + ' × ' + asset.height :
+              time(asset.duration) + (asset.hasAudio ? ' · audio' : '')
+              }}</small
+            >
+          </article>
+          } @empty {
+          <div class="empty-library">
+            <span aria-hidden="true">▧</span
+            ><strong
+              >{{ project().media.length ? 'No matching files' : 'A place for
+              your footage' }}</strong
+            >
+            <p>
+              {{ project().media.length ? 'Try another search or filter.' :
+              'Import videos, images, and audio. Your originals stay untouched.'
+              }}
+            </p>
+          </div>
+          }
+        </div>
+        @for (asset of project().media; track asset.id) { @if (asset.id ===
+        selectedMedia()) {
+        <div class="asset-actions">
+          <strong>{{ asset.name }}</strong>
+          <div>
+            <button (click)="addAsset(asset)">＋ Add to timeline</button>@if
+            (asset.kind === 'image') {<button (click)="addAsset(asset,true)">
+              ✎ Whiteboard reveal</button
+            >}<button class="danger-text" (click)="removeMedia(asset)">
+              Remove from library
+            </button>
+          </div>
+        </div>
+        } }
+        <div class="capture-section">
+          <h3>Make something new</h3>
+          <div class="capture-buttons">
+            <button (click)="startCapture('screen')">▣ Screen</button
+            ><button (click)="startCapture('camera')">◉ Camera</button
+            ><button (click)="startCapture('microphone')">♩ Voice</button>
+          </div>
+          <label class="check-row"
+            ><input
+              type="checkbox"
+              [ngModel]="includeMicrophone()"
+              (ngModelChange)="includeMicrophone.set($event)"
+            />
+            Include microphone in video recordings</label
+          >
+        </div>
+        } @else if (panel() === 'titles') {
+        <p class="section-kicker">A LITTLE EXTRA EXPRESSION</p>
+        <h2>Make it yours.</h2>
+        <p class="panel-hint">
+          Titles, captions, and shapes are editable layers.
+        </p>
+        <div class="title-presets">
+          @for (preset of titlePresets; track preset.id) {<button
+            (click)="addTitle(preset.id)"
+            [attr.data-preset]="preset.id"
+          >
+            <span class="preset-preview" [class.serif]="preset.id === 'chapter'"
+              >{{ preset.id === 'lower' ? 'Your name' : preset.id === 'caption'
+              ? 'Your words, on screen.' : preset.id === 'chapter' ? 'CHAPTER
+              ONE' : 'Your next big idea.' }}</span
+            ><strong>{{ preset.label }}</strong
+            ><small>{{ preset.detail }} <span>＋</span></small></button
+          >}
+        </div>
+        <div class="creation-buttons">
+          <button (click)="addShape('shape')">◇ Add shape</button
+          ><button (click)="addShape('color')">▧ Color card</button>
+        </div>
+        <section class="caption-tools">
+          <h3>Subtitles</h3>
+          <p class="panel-hint">
+            Bring your words into the timeline as editable captions.
+          </p>
+          <label class="outline-button"
+            ><input
+              type="file"
+              accept=".srt,.vtt,text/plain,text/vtt"
+              (change)="importCaptions($event)"
+              aria-label="Import subtitles"
+            />↑ Import SRT / VTT</label
+          ><button class="outline-button" (click)="exportCaptions()">
+            ↓ Download SRT
+          </button>
+        </section>
+        } @else {
+        <div class="panel-heading">
+          <h2>On this device</h2>
+          <button (click)="newProject()" aria-label="Create new film">
+            ＋ New
+          </button>
+        </div>
+        <div class="project-list">
+          @for (p of projects(); track p.id) {<button
+            [class.current]="p.id === project().id"
+            (click)="switchProject(p.id)"
+          >
+            <span class="project-glyph">▰</span
+            ><span
+              ><strong>{{ p.name || 'Untitled film' }}</strong
+              ><small
+                >{{ time(p.duration) }} · {{ p.id === project().id ? 'Currently
+                open' : 'Local project' }}</small
+              ></span
+            ><span>›</span></button
+          >}
+        </div>
+        <div class="project-file-actions">
+          <button class="outline-button" (click)="backup()">
+            ↓ Download project backup</button
+          ><label class="outline-button"
+            ><input
+              type="file"
+              accept=".ivideo,application/json"
+              (change)="restoreBackup($event)"
+              aria-label="Restore project backup"
+            />↑ Open project backup</label
+          ><button class="danger-text" (click)="deleteProject()">
+            Delete current project
+          </button>
+        </div>
+        @if (legacyProjects().length) {
+        <div class="legacy-projects">
+          <h3>Your whiteboard projects</h3>
+          <p class="panel-hint">Import a copy into the timeline editor.</p>
+          @for (p of legacyProjects(); track p.id) {<button
+            class="legacy-project"
+            (click)="importWhiteboard(p)"
+          >
+            <span>✎ {{ p.name }}</span><span>Import ↗</span></button
+          >}
+        </div>
+        }
+        <div class="local-note">
+          <span>⌂</span>
+          <p>
+            Private by design.<br /><small
+              >Projects live in this browser. Download backups to keep a
+              portable copy.</small
+            >@if (storageBytes()) {<small class="storage-usage"
+              >Browser storage: {{ storageBytes() }}</small
+            >}
+          </p>
+        </div>
+        }
+      </div>
+    </aside>
+
+    <section class="preview-panel" aria-label="Video preview">
+      <div class="preview-heading">
+        <span><i></i> Preview</span>
+        <div>
+          <span class="preview-size"
+            >{{ project().settings.width }} × {{ project().settings.height }} ·
+            {{ project().settings.fps }} fps</span
+          ><button
+            class="icon-button"
+            (click)="snapshotFrame()"
+            aria-label="Download current frame"
+            title="Download current frame"
+          >
+            ▧
+          </button>
+        </div>
+      </div>
+      <div class="preview-stage" [class.empty]="!duration()">
+        <canvas
+          #preview
+          width="1920"
+          height="1080"
+          (pointerdown)="beginCanvasDrag($event)"
+          aria-label="Film preview canvas"
+        ></canvas
+        >@if (!duration()) {
+        <div class="preview-empty">
+          <span class="empty-play" aria-hidden="true">▶</span>
+          <p>Every great story<br /><em>starts with a first frame.</em></p>
+          <label class="primary"
+            ><input
+              type="file"
+              accept="image/*,video/*,audio/*"
+              multiple
+              (change)="importFiles($event)"
+              aria-label="Import your first media"
+            />＋ Import your media</label
+          ><small
+            >Or add a title from Create to start with a blank canvas.</small
+          >
+        </div>
+        }
+      </div>
+      <div class="preview-transport">
+        <span class="timecode"
+          >{{ time(playhead(),project().settings.fps) }}</span
+        >
+        <div class="playback-buttons">
+          <button (click)="seek(0)" aria-label="Go to beginning">|◀</button
+          ><button (click)="frameStep(-1)" aria-label="Previous frame">‹</button
+          ><button
+            class="play-toggle"
+            (click)="togglePlayback()"
+            [disabled]="!duration()"
+            [attr.aria-label]="playing() ? 'Pause preview' : 'Play preview'"
+          >
+            {{ playing() ? 'Ⅱ' : '▶' }}</button
+          ><button (click)="frameStep(1)" aria-label="Next frame">›</button
+          ><button (click)="seek(duration())" aria-label="Go to end">▶|</button>
+        </div>
+        <div class="duration-and-loop">
+          <span>{{ time(duration(),project().settings.fps) }}</span
+          ><button
+            [class.toggled]="loop()"
+            [attr.aria-pressed]="loop()"
+            (click)="loop.set(!loop())"
+            aria-label="Loop preview"
+          >
+            ↻
+          </button>
+        </div>
+      </div>
+      <input
+        class="preview-scrubber"
+        aria-label="Editor playhead"
+        type="range"
+        min="0"
+        [max]="duration() || 1"
+        step="0.001"
+        [value]="playhead()"
+        (input)="seek($any($event.target).value)"
+      />
+      <div class="preview-note">
+        <span
+          >✦ {{ selection().length ? 'Drag the selected layer in the preview to
+          reposition it.' : 'Your footage, your story. No uploads. No accounts.'
+          }}</span
+        ><button (click)="helpOpen.set(true)">Keyboard shortcuts ↗</button>
+      </div>
+    </section>
+
+    <aside class="inspector-panel" aria-label="Clip inspector">
+      <div class="inspector-heading">
+        <span>{{ selected() ? 'Clip inspector' : 'Film settings' }}</span>@if
+        (selected()) {<button
+          class="icon-button"
+          aria-label="Deselect clips"
+          (click)="selection.set([])"
+        >
+          ×</button
+        >}
+      </div>
+      <div class="inspector-content">
+        @if (selected(); as c) {
+        <div class="clip-identity">
+          <span class="kind-tag">{{ c.kind }}</span>
+          <h2>{{ c.name }}</h2>
+          @if (selection().length > 1) {<small
+            >{{ selection().length }} clips selected. Inspector edits the first
+            clip.</small
+          >}@if (selectedLocked()) {
+          <p class="locked-note">This track is locked. Unlock it to edit.</p>
+          }
+        </div>
+        <fieldset [disabled]="selectedLocked()">
+          <details open>
+            <summary>Timing</summary>
+            <div class="field-grid">
+              <label
+                >Start <span>s</span
+                ><input
+                  aria-label="Clip start"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  [ngModel]="c.start"
+                  (ngModelChange)="updateClip('start',$event)" /></label
+              ><label
+                >Duration <span>s</span
+                ><input
+                  aria-label="Clip duration"
+                  type="number"
+                  min="0.017"
+                  step="0.01"
+                  [ngModel]="c.duration"
+                  (ngModelChange)="updateClip('duration',$event)"
+              /></label>
+            </div>
+            @if (c.kind === 'video' || c.kind === 'audio') {
+            <div class="field-grid">
+              <label
+                >Source in <span>s</span
+                ><input
+                  aria-label="Source in point"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  [ngModel]="c.inPoint"
+                  (ngModelChange)="updateClip('inPoint',$event)" /></label
+              ><label
+                >Speed<select
+                  aria-label="Clip speed"
+                  [ngModel]="c.speed"
+                  (ngModelChange)="updateClip('speed',$event)"
+                >
+                  @for (rate of [0.25,0.5,0.75,1,1.25,1.5,2,3,4]; track rate) {
+                  <option [ngValue]="rate">{{ rate }}×</option>
+                  }
+                </select></label
+              >
+            </div>
+            <p class="field-note">
+              Source out: {{ (c.inPoint + c.duration * c.speed).toFixed(2) }}s
+            </p>
+            }
+            <label class="full-field"
+              >Track<select
+                aria-label="Clip track"
+                [ngModel]="c.trackId"
+                (ngModelChange)="setClipTrack($event)"
+              >
+                @for (track of project().tracks; track track.id) {@if ((c.kind
+                === 'audio') === (track.kind === 'audio')) {
+                <option [value]="track.id" [disabled]="track.locked">
+                  {{ track.name }}{{ track.locked ? ' · locked' : '' }}
+                </option>
+                }}
+              </select></label
+            >
+          </details>
+          @if (c.kind === 'text') {
+          <details open>
+            <summary>Text &amp; typography</summary>
+            <label class="full-field"
+              >Your words<textarea
+                aria-label="Title text"
+                rows="3"
+                [ngModel]="c.text"
+                (ngModelChange)="updateClip('text',$event)"
+              ></textarea>
+            </label>
+            <div class="field-grid">
+              <label
+                >Font<select
+                  aria-label="Title font"
+                  [ngModel]="c.fontFamily"
+                  (ngModelChange)="updateClip('fontFamily',$event)"
+                >
+                  <option>DM Sans</option>
+                  <option>Georgia</option>
+                  <option>monospace</option>
+                </select></label
+              ><label
+                >Size<input
+                  aria-label="Title font size"
+                  type="number"
+                  min="8"
+                  max="500"
+                  [ngModel]="c.fontSize"
+                  (ngModelChange)="updateClip('fontSize',$event)" /></label
+              ><label
+                >Weight<select
+                  [ngModel]="c.fontWeight"
+                  (ngModelChange)="updateClip('fontWeight',$event)"
+                >
+                  <option [ngValue]="400">Regular</option>
+                  <option [ngValue]="600">Semibold</option>
+                  <option [ngValue]="700">Bold</option>
+                  <option [ngValue]="900">Black</option>
+                </select></label
+              ><label
+                >Alignment<select
+                  [ngModel]="c.textAlign"
+                  (ngModelChange)="updateClip('textAlign',$event)"
+                >
+                  <option value="left">Left</option>
+                  <option value="center">Center</option>
+                  <option value="right">Right</option>
+                </select></label
+              ><label
+                >Text color<input
+                  aria-label="Title color"
+                  type="color"
+                  [ngModel]="c.color"
+                  (ngModelChange)="updateClip('color',$event)" /></label
+              ><label
+                >Background<input
+                  aria-label="Title background"
+                  type="color"
+                  [ngModel]="c.textBackground === 'transparent' ? '#10141e' : c.textBackground"
+                  (ngModelChange)="updateClip('textBackground',$event)"
+              /></label>
+            </div>
+            <label class="check-row"
+              ><input
+                type="checkbox"
+                [ngModel]="c.textBackground !== 'transparent'"
+                (ngModelChange)="updateClip('textBackground',$event ? '#10141e' : 'transparent')"
+              />
+              Background box</label
+            ><label class="check-row"
+              ><input
+                type="checkbox"
+                [ngModel]="c.shadow"
+                (ngModelChange)="updateClip('shadow',$event)"
+              />
+              Text shadow</label
+            >
+            <div class="field-grid">
+              <label
+                >Outline width<input
+                  aria-label="Text outline width"
+                  type="number"
+                  min="0"
+                  max="30"
+                  [ngModel]="c.strokeWidth"
+                  (ngModelChange)="updateClip('strokeWidth',$event)" /></label
+              ><label
+                >Outline color<input
+                  type="color"
+                  [ngModel]="c.stroke"
+                  (ngModelChange)="updateClip('stroke',$event)"
+              /></label>
+            </div>
+          </details>
+          } @if (c.kind === 'shape' || c.kind === 'color') {
+          <details open>
+            <summary>{{ c.kind === 'shape' ? 'Shape' : 'Color card' }}</summary>
+            <label class="full-field"
+              >Fill color<input
+                aria-label="Shape fill color"
+                type="color"
+                [ngModel]="c.color"
+                (ngModelChange)="updateClip('color',$event)" /></label
+            >@if (c.kind === 'shape') {<label class="full-field"
+              >Shape<select
+                aria-label="Shape type"
+                [ngModel]="c.shape"
+                (ngModelChange)="updateClip('shape',$event)"
+              >
+                <option value="rectangle">Rectangle</option>
+                <option value="ellipse">Ellipse</option>
+                <option value="arrow">Arrow</option>
+              </select></label
+            >
+            <div class="field-grid">
+              <label
+                >Width %<input
+                  type="number"
+                  min="1"
+                  max="200"
+                  [ngModel]="c.shapeWidth"
+                  (ngModelChange)="updateClip('shapeWidth',$event)" /></label
+              ><label
+                >Height %<input
+                  type="number"
+                  min="1"
+                  max="200"
+                  [ngModel]="c.shapeHeight"
+                  (ngModelChange)="updateClip('shapeHeight',$event)"
+              /></label>
+            </div>
+            }
+          </details>
+          } @if (c.kind === 'whiteboard') {
+          <details open>
+            <summary>Whiteboard reveal</summary>
+            <label class="full-field"
+              >Paper color<input
+                type="color"
+                [ngModel]="c.whiteboardBackground"
+                (ngModelChange)="updateClip('whiteboardBackground',$event)" /></label
+            ><label class="check-row"
+              ><input
+                type="checkbox"
+                [ngModel]="c.whiteboardHand"
+                (ngModelChange)="updateClip('whiteboardHand',$event)"
+              />
+              Show drawing hand</label
+            >
+            <p class="field-note">
+              Images are revealed in sequence. Use the Whiteboard workspace to
+              compose pages with multiple images.
+            </p>
+          </details>
+          } @if (c.kind !== 'audio') {
+          <details open>
+            <summary>
+              Transform
+              <button
+                class="keyframe-add"
+                (click)="$event.preventDefault(); addKeyframe()"
+                aria-label="Add transform keyframe"
+                title="Add keyframe at playhead"
+              >
+                ◇
+              </button>
+            </summary>
+            <div class="field-grid">
+              <label
+                >X position <span>%</span
+                ><input
+                  aria-label="Position X"
+                  type="number"
+                  step="0.5"
+                  [ngModel]="selectedTransform()?.x"
+                  (ngModelChange)="updateClip('x',$event)" /></label
+              ><label
+                >Y position <span>%</span
+                ><input
+                  aria-label="Position Y"
+                  type="number"
+                  step="0.5"
+                  [ngModel]="selectedTransform()?.y"
+                  (ngModelChange)="updateClip('y',$event)" /></label
+              ><label
+                >Scale <span>×</span
+                ><input
+                  aria-label="Clip scale"
+                  type="number"
+                  min="0.05"
+                  max="10"
+                  step="0.05"
+                  [ngModel]="selectedTransform()?.scale"
+                  (ngModelChange)="updateClip('scale',$event)" /></label
+              ><label
+                >Rotation <span>°</span
+                ><input
+                  aria-label="Clip rotation"
+                  type="number"
+                  step="1"
+                  [ngModel]="selectedTransform()?.rotation"
+                  (ngModelChange)="updateClip('rotation',$event)"
+              /></label>
+            </div>
+            <label class="range-field"
+              >Opacity
+              <output
+                >{{ ((selectedTransform()?.opacity || 0)*100).toFixed(0)
+                }}%</output
+              ><input
+                aria-label="Clip opacity"
+                type="range"
+                min="0"
+                max="1"
+                step="0.01"
+                [ngModel]="selectedTransform()?.opacity"
+                (ngModelChange)="updateClip('opacity',$event)"
+            /></label>
+            <div class="flip-buttons">
+              <button
+                [class.toggled]="c.flipX"
+                (click)="updateClip('flipX',!c.flipX)"
+              >
+                ↔ Flip X</button
+              ><button
+                [class.toggled]="c.flipY"
+                (click)="updateClip('flipY',!c.flipY)"
+              >
+                ↕ Flip Y
+              </button>
+            </div>
+            @if (c.keyframes.length) {
+            <div class="keyframe-list">
+              @for (key of c.keyframes; track $index) {<span
+                ><button (click)="seek(c.start+key.time)">
+                  ◇ {{ key.time.toFixed(2) }}s</button
+                ><button
+                  (click)="removeKeyframe(key.time)"
+                  [attr.aria-label]="'Remove keyframe at ' + key.time + ' seconds'"
+                >
+                  ×
+                </button></span
+              >}
+            </div>
+            <p class="field-note">
+              Changing transform controls adds a keyframe at the playhead.
+            </p>
+            }
+          </details>
+          @if (c.kind === 'video' || c.kind === 'image') {
+          <details>
+            <summary>Framing &amp; crop</summary>
+            <label class="full-field"
+              >Fit<select
+                aria-label="Media fit"
+                [ngModel]="c.fit"
+                (ngModelChange)="updateClip('fit',$event)"
+              >
+                <option value="contain">Contain · show entire image</option>
+                <option value="cover">Cover · fill frame</option>
+              </select></label
+            >
+            <div class="field-grid">
+              <label
+                >Crop left %<input
+                  aria-label="Crop left"
+                  type="number"
+                  min="0"
+                  max="45"
+                  [ngModel]="c.cropLeft"
+                  (ngModelChange)="updateClip('cropLeft',$event)" /></label
+              ><label
+                >Crop right %<input
+                  aria-label="Crop right"
+                  type="number"
+                  min="0"
+                  max="45"
+                  [ngModel]="c.cropRight"
+                  (ngModelChange)="updateClip('cropRight',$event)" /></label
+              ><label
+                >Crop top %<input
+                  type="number"
+                  min="0"
+                  max="45"
+                  [ngModel]="c.cropTop"
+                  (ngModelChange)="updateClip('cropTop',$event)" /></label
+              ><label
+                >Crop bottom %<input
+                  type="number"
+                  min="0"
+                  max="45"
+                  [ngModel]="c.cropBottom"
+                  (ngModelChange)="updateClip('cropBottom',$event)"
+              /></label>
+            </div>
+          </details>
+          }
+          <details>
+            <summary>Color &amp; effects</summary>
+            <div class="look-presets">
+              <button (click)="applyLook('original')">Original</button
+              ><button (click)="applyLook('vivid')">Vivid</button
+              ><button (click)="applyLook('mono')">Mono</button
+              ><button (click)="applyLook('soft')">Soft</button>
+            </div>
+            <label class="range-field"
+              >Brightness<output>{{ c.brightness.toFixed(2) }}</output
+              ><input
+                aria-label="Clip brightness"
+                type="range"
+                min="0"
+                max="3"
+                step="0.01"
+                [ngModel]="c.brightness"
+                (ngModelChange)="updateClip('brightness',$event)" /></label
+            ><label class="range-field"
+              >Contrast<output>{{ c.contrast.toFixed(2) }}</output
+              ><input
+                aria-label="Clip contrast"
+                type="range"
+                min="0"
+                max="3"
+                step="0.01"
+                [ngModel]="c.contrast"
+                (ngModelChange)="updateClip('contrast',$event)" /></label
+            ><label class="range-field"
+              >Saturation<output>{{ c.saturation.toFixed(2) }}</output
+              ><input
+                aria-label="Clip saturation"
+                type="range"
+                min="0"
+                max="3"
+                step="0.01"
+                [ngModel]="c.saturation"
+                (ngModelChange)="updateClip('saturation',$event)" /></label
+            ><label class="range-field"
+              >Blur<output>{{ c.blur }}px</output
+              ><input
+                aria-label="Clip blur"
+                type="range"
+                min="0"
+                max="30"
+                step="0.5"
+                [ngModel]="c.blur"
+                (ngModelChange)="updateClip('blur',$event)"
+            /></label>
+          </details>
+          <details>
+            <summary>Animation &amp; transitions</summary>
+            <label class="full-field"
+              >Motion<select
+                aria-label="Clip animation"
+                [ngModel]="c.animation"
+                (ngModelChange)="updateClip('animation',$event)"
+              >
+                <option value="none">None</option>
+                <option value="zoom-in">Slow zoom in</option>
+                <option value="zoom-out">Slow zoom out</option>
+                <option value="slide-left">Slide in from right</option>
+                <option value="slide-up">Slide up</option>
+              </select></label
+            >
+            <div class="field-grid">
+              <label
+                >Fade in <span>s</span
+                ><input
+                  aria-label="Visual fade in"
+                  type="number"
+                  min="0"
+                  step="0.1"
+                  [ngModel]="c.fadeIn"
+                  (ngModelChange)="updateClip('fadeIn',$event)" /></label
+              ><label
+                >Fade out <span>s</span
+                ><input
+                  aria-label="Visual fade out"
+                  type="number"
+                  min="0"
+                  step="0.1"
+                  [ngModel]="c.fadeOut"
+                  (ngModelChange)="updateClip('fadeOut',$event)"
+              /></label>
+            </div>
+            <button class="outline-button" (click)="dissolve()">
+              ▱ Dissolve into next clip
+            </button>
+          </details>
+          } @if (c.kind === 'audio' || c.kind === 'video') {
+          <details open>
+            <summary>Audio mix</summary>
+            <label class="range-field"
+              >Volume<output>{{ (c.volume*100).toFixed(0) }}%</output
+              ><input
+                aria-label="Clip volume"
+                type="range"
+                min="0"
+                max="2"
+                step="0.01"
+                [ngModel]="c.volume"
+                (ngModelChange)="updateClip('volume',$event)" /></label
+            ><label class="check-row"
+              ><input
+                type="checkbox"
+                [ngModel]="c.muted"
+                (ngModelChange)="updateClip('muted',$event)"
+              />
+              Mute clip audio</label
+            >
+            <div class="field-grid">
+              <label
+                >Fade in <span>s</span
+                ><input
+                  aria-label="Audio fade in"
+                  type="number"
+                  min="0"
+                  step="0.1"
+                  [ngModel]="c.audioFadeIn"
+                  (ngModelChange)="updateClip('audioFadeIn',$event)" /></label
+              ><label
+                >Fade out <span>s</span
+                ><input
+                  aria-label="Audio fade out"
+                  type="number"
+                  min="0"
+                  step="0.1"
+                  [ngModel]="c.audioFadeOut"
+                  (ngModelChange)="updateClip('audioFadeOut',$event)"
+              /></label>
+            </div>
+            <label class="range-field"
+              >Pan
+              <output
+                >{{ c.pan === 0 ? 'Center' : c.pan < 0 ? 'Left' : 'Right'
+                }}</output
+              ><input
+                aria-label="Audio pan"
+                type="range"
+                min="-1"
+                max="1"
+                step="0.01"
+                [ngModel]="c.pan"
+                (ngModelChange)="updateClip('pan',$event)" /></label
+            >@if (c.kind === 'video' && selectedAsset()?.hasAudio) {<button
+              class="outline-button"
+              (click)="extractAudio()"
+            >
+              ≋ Detach audio to its own track</button
+            >}
+          </details>
+          }
+        </fieldset>
+        } @else {
+        <div class="film-settings-intro">
+          <span class="settings-glyph">◫</span>
+          <h2>Set the scene.</h2>
+          <p>Choose your canvas. Select a clip to fine-tune every detail.</p>
+        </div>
+        <label class="full-field"
+          >Canvas size<select
+            aria-label="Canvas size"
+            [ngModel]="project().settings.width+'x'+project().settings.height"
+            (ngModelChange)="setAspect($event)"
+          >
+            <option value="1920x1080">Landscape · 1920 × 1080</option>
+            <option value="1280x720">Landscape · 1280 × 720</option>
+            <option value="1080x1920">Portrait · 1080 × 1920</option>
+            <option value="720x1280">Portrait · 720 × 1280</option>
+            <option value="1080x1080">Square · 1080 × 1080</option>
+            <option value="1080x1350">Social · 1080 × 1350</option>
+            <option value="1440x1080">Classic · 1440 × 1080</option>
+            <option value="3840x2160">4K · 3840 × 2160</option>
+          </select></label
+        >
+        <div class="field-grid">
+          <label
+            >Frame rate<select
+              aria-label="Project frame rate"
+              [ngModel]="project().settings.fps"
+              (ngModelChange)="updateSettings('fps',$event)"
+            >
+              @for (fps of [24,25,30,60]; track fps) {
+              <option [ngValue]="fps">{{ fps }} fps</option>
+              }
+            </select></label
+          ><label
+            >Background<input
+              aria-label="Canvas background color"
+              type="color"
+              [ngModel]="project().settings.background"
+              (ngModelChange)="updateSettings('background',$event)"
+          /></label>
+        </div>
+        <div class="film-stats">
+          <span><strong>{{ project().clips.length }}</strong> clips</span
+          ><span><strong>{{ project().tracks.length }}</strong> tracks</span
+          ><span><strong>{{ time(duration()) }}</strong> duration</span>
+        </div>
+        <div class="markers-panel">
+          <div class="panel-heading">
+            <h3>Markers</h3>
+            <button (click)="addMarker()" aria-label="Add marker at playhead">
+              ＋
+            </button>
+          </div>
+          @for (marker of project().markers; track marker.id) {
+          <div class="marker-row">
+            <button class="marker-time" (click)="seek(marker.time)">
+              ◆ {{ time(marker.time) }}</button
+            ><input
+              aria-label="Marker label"
+              [ngModel]="marker.label"
+              (ngModelChange)="renameMarker(marker.id,$event)"
+            /><button
+              (click)="removeMarker(marker.id)"
+              aria-label="Remove marker"
+            >
+              ×
+            </button>
+          </div>
+          } @empty {
+          <p class="panel-hint">Press M to mark a moment in your story.</p>
+          }
+        </div>
+        <div class="quick-guide">
+          <h3>A few ways to get going</h3>
+          <p><span>01</span> Import media or create a title.</p>
+          <p><span>02</span> Drag clips to arrange your story.</p>
+          <p><span>03</span> Trim edges. Layer. Make it yours.</p>
+          <p><span>04</span> Export a film or save a backup.</p>
+        </div>
+        }
+      </div>
+    </aside>
+  </main>
+
+  <section
+    class="timeline-panel"
+    aria-label="Multitrack timeline"
+    [attr.inert]="!ready() || busy() || exporting() ? '' : null"
+  >
+    <div class="timeline-toolbar">
+      <div class="timeline-tools">
+        <span class="timeline-label">TIMELINE</span>
+        <div class="tool-group">
+          <button
+            (click)="undo()"
+            [disabled]="!canUndo()"
+            aria-label="Undo"
+            title="Undo · Ctrl / ⌘ Z"
+          >
+            ↶</button
+          ><button
+            (click)="redo()"
+            [disabled]="!canRedo()"
+            aria-label="Redo"
+            title="Redo · Ctrl / ⌘ Shift Z"
+          >
+            ↷
+          </button>
+        </div>
+        <div class="tool-group">
+          <button
+            (click)="split()"
+            [disabled]="!duration()"
+            aria-label="Split at playhead"
+            title="Split · S"
+          >
+            ✂</button
+          ><button
+            (click)="duplicate()"
+            [disabled]="!selection().length"
+            aria-label="Duplicate clips"
+            title="Duplicate · Ctrl / ⌘ D"
+          >
+            ⧉</button
+          ><button
+            (click)="remove()"
+            [disabled]="!selection().length"
+            aria-label="Delete selected clips"
+            title="Delete selected clips"
+          >
+            ⌫
+          </button>
+        </div>
+        <div class="tool-group">
+          <button
+            [class.toggled]="snapping()"
+            [attr.aria-pressed]="snapping()"
+            (click)="snapping.set(!snapping())"
+            aria-label="Snap clips"
+            title="Snap to clips, markers, and playhead"
+          >
+            ⊓</button
+          ><button
+            [class.toggled]="ripple()"
+            [attr.aria-pressed]="ripple()"
+            (click)="ripple.set(!ripple())"
+            aria-label="Ripple delete"
+            title="Close space on the same track when deleting"
+          >
+            ⇤</button
+          ><button
+            (click)="addMarker()"
+            aria-label="Add timeline marker"
+            title="Add marker · M"
+          >
+            ⚑</button
+          ><button
+            (click)="closeGaps()"
+            aria-label="Close gaps on selected track"
+            title="Pack the selected track without gaps"
+          >
+            ⇥
+          </button>
+        </div>
+      </div>
+      <div class="timeline-zoom">
+        <button
+          (click)="zoom.set(zoom() > 16 ? zoom()-8 : 12)"
+          aria-label="Zoom timeline out"
+        >
+          −</button
+        ><input
+          aria-label="Timeline zoom"
+          type="range"
+          min="12"
+          max="180"
+          [ngModel]="zoom()"
+          (ngModelChange)="zoom.set($event)"
+        /><button
+          (click)="zoom.set(zoom() < 172 ? zoom()+8 : 180)"
+          aria-label="Zoom timeline in"
+        >
+          ＋</button
+        ><button (click)="zoomToFit()" aria-label="Fit timeline to window">
+          Fit
+        </button>
+      </div>
+    </div>
+    <div class="timeline-scroll" #timelineScroll>
+      <div class="timeline-inner" [style.width.px]="timelineWidth()+132">
+        <div class="ruler-row">
+          <div class="track-label ruler-label">
+            <span>TRACKS</span
+            ><button
+              (click)="addTrack('visual')"
+              aria-label="Add video track"
+              title="Add video track"
+            >
+              ＋V</button
+            ><button
+              (click)="addTrack('audio')"
+              aria-label="Add audio track"
+              title="Add audio track"
+            >
+              ＋A
+            </button>
+          </div>
+          <div class="time-ruler" (pointerdown)="rulerSeek($event)">
+            @for (tick of ticks(); track tick) {<span
+              class="ruler-tick"
+              [style.left.px]="tick*zoom()"
+              >{{ time(tick) }}</span
+            >}@for (marker of project().markers; track marker.id) {<button
+              class="ruler-marker"
+              [style.left.px]="marker.time*zoom()"
+              [title]="marker.label"
+              (pointerdown)="$event.stopPropagation(); seek(marker.time)"
+              [attr.aria-label]="'Go to marker ' + marker.label"
+            >
+              ◆</button
+            >}
+          </div>
+        </div>
+        @for (track of displayTracks(); track track.id) {
+        <div
+          class="track-row"
+          [class.audio-track]="track.kind === 'audio'"
+          [class.track-selected]="selectedTrack() === track.id"
+          [class.track-hidden]="track.hidden"
+          [class.track-locked]="track.locked"
+        >
+          <div class="track-label" (click)="selectedTrack.set(track.id)">
+            <div class="track-name">
+              <span>{{ track.kind === 'audio' ? '≋' : '▰' }}</span
+              ><strong [title]="track.name">{{ track.name }}</strong
+              ><button
+                class="track-delete"
+                (click)="$event.stopPropagation(); deleteTrack(track)"
+                [attr.aria-label]="'Delete track ' + track.name"
+              >
+                ×
+              </button>
+            </div>
+            <div class="track-controls">
+              @if (track.kind === 'visual') {<button
+                [class.toggled]="track.hidden"
+                (click)="trackToggle(track,'hidden')"
+                [attr.aria-label]="(track.hidden ? 'Show ' : 'Hide ') + track.name"
+                [title]="track.hidden ? 'Show track' : 'Hide track'"
+              >
+                {{ track.hidden ? '◌' : '◉' }}</button
+              >}<button
+                [class.toggled]="track.muted"
+                (click)="trackToggle(track,'muted')"
+                [attr.aria-label]="(track.muted ? 'Unmute ' : 'Mute ') + track.name"
+                title="Mute track"
+              >
+                {{ track.muted ? 'M' : '♫' }}</button
+              ><button
+                [class.toggled]="track.locked"
+                (click)="trackToggle(track,'locked')"
+                [attr.aria-label]="(track.locked ? 'Unlock ' : 'Lock ') + track.name"
+                title="Lock track"
+              >
+                {{ track.locked ? '▣' : '□' }}</button
+              ><button
+                (click)="moveTrack(track,1)"
+                [attr.aria-label]="'Move ' + track.name + ' up'"
+                title="Move layer up"
+              >
+                ↑</button
+              ><button
+                (click)="moveTrack(track,-1)"
+                [attr.aria-label]="'Move ' + track.name + ' down'"
+                title="Move layer down"
+              >
+                ↓
+              </button>
+            </div>
+          </div>
+          <div
+            class="track-lane"
+            [attr.data-track-id]="track.id"
+            (pointerdown)="laneSeek($event,track)"
+            (dragover)="allowDrop($event)"
+            (drop)="dropOnTrack($event,track)"
+            [style.background-size]="(zoom()*5)+'px 100%'"
+          >
+            @for (clip of clipsFor(track.id); track clip.id) {
+            <div
+              class="timeline-clip"
+              [class.clip-audio]="clip.kind === 'audio'"
+              [class.clip-text]="clip.kind === 'text'"
+              [class.clip-shape]="clip.kind === 'shape' || clip.kind === 'color'"
+              [class.clip-whiteboard]="clip.kind === 'whiteboard'"
+              [class.clip-selected]="selection().includes(clip.id)"
+              [class.clip-muted]="clip.muted"
+              [style.left.px]="clip.start*zoom()"
+              [style.width.px]="clip.duration*zoom()"
+              (pointerdown)="beginClipDrag($event,clip)"
+              tabindex="0"
+              (keydown.enter)="select(clip.id,$any($event).shiftKey)"
+              role="button"
+              [attr.aria-label]="clip.name + ', ' + clip.kind + ', starts ' + clip.start.toFixed(2) + ' seconds, duration ' + clip.duration.toFixed(2) + ' seconds'"
+              [attr.data-clip-id]="clip.id"
+              [title]="clip.name"
+            >
+              <button
+                class="trim-handle trim-start"
+                (pointerdown)="beginClipDrag($event,clip,'left')"
+                [attr.aria-label]="'Trim start of ' + clip.name"
+                tabindex="-1"
+              ></button>
+              @if (mediaFor(clip); as asset) {@if (thumbnail(asset)) {<img
+                class="clip-thumbnail"
+                [src]="thumbnail(asset)"
+                alt=""
+                draggable="false"
+              />}}
+              <div class="clip-body">
+                <strong
+                  ><span
+                    >{{ clip.kind === 'text' ? 'T' : clip.kind === 'audio' ? '♫'
+                    : clip.kind === 'whiteboard' ? '✎' : clip.kind === 'shape' ?
+                    '◇' : '▰' }}</span
+                  >
+                  {{ clip.name }}</strong
+                ><small
+                  >{{ time(clip.duration) }}{{ clip.speed !== 1 ? ' · ' +
+                  clip.speed + '×' : '' }}</small
+                >@if (wave(clip).length) {
+                <div class="clip-waveform" aria-hidden="true">
+                  @for (peak of wave(clip); track $index) {<i
+                    [style.height.%]="peak*85+8"
+                  ></i
+                  >}
+                </div>
+                }
+              </div>
+              @if (clip.fadeIn) {<span
+                class="fade-indicator fade-in"
+                [style.width.px]="clip.fadeIn*zoom()"
+                aria-hidden="true"
+              ></span
+              >}@if (clip.fadeOut) {<span
+                class="fade-indicator fade-out"
+                [style.width.px]="clip.fadeOut*zoom()"
+                aria-hidden="true"
+              ></span
+              >}
+              <button
+                class="trim-handle trim-end"
+                (pointerdown)="beginClipDrag($event,clip,'right')"
+                [attr.aria-label]="'Trim end of ' + clip.name"
+                tabindex="-1"
+              ></button>
+            </div>
+            } @empty {@if (selectedTrack() === track.id) {<span
+              class="lane-placeholder"
+              >{{ track.locked ? 'Track locked' : track.kind === 'audio' ? 'Drop
+              audio here' : 'Drop a clip here or add media from the library'
+              }}</span
+            >}}
+          </div>
+        </div>
+        }
+        <div class="timeline-playhead" [style.left.px]="132+playhead()*zoom()">
+          <span></span>
+        </div>
+      </div>
+    </div>
+    <div class="timeline-footer">
+      <span
+        ><i></i> {{ project().clips.length }} clips <b>·</b> {{
+        project().tracks.length }} tracks <b>·</b> {{ selection().length ?
+        selection().length + ' selected' : 'Drag edges to trim · Shift-click to
+        select multiple' }}</span
+      ><span
+        >{{ snapping() ? 'Snapping on' : 'Snapping off' }} <b>·</b> {{ ripple()
+        ? 'Ripple delete on' : 'Non-destructive editing' }}</span
+      >
+    </div>
+  </section>
+</div>
+
+@if (recording() || capturePending()) {
+<div class="recording-banner" role="status">
+  <span class="recording-dot"></span
+  ><span
+    >{{ capturePending() ? 'Waiting for capture permission…' : 'Recording ' +
+    recording() + ' · ' + time(recordingSeconds()) }}</span
+  >@if (recording()) {<button (click)="stopCapture()">
+    ■ Stop &amp; add to timeline</button
+  >}
+</div>
+} @if (busy()) {
+<div class="busy-indicator" role="status">
+  <span class="spinner"></span> {{ status().startsWith('Importing') ? status() :
+  'Working on your device…' }}
+</div>
+} @if (message()) {
+<div class="toast" role="status">
+  <span>{{ message() }}</span
+  ><button (click)="message.set('')" aria-label="Dismiss editor message">
+    ×
+  </button>
+</div>
+} @if (exportOpen()) {
+<div class="modal-backdrop">
+  <section
+    class="modal-card export-dialog"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="export-heading"
+  >
+    <div class="modal-heading">
+      <span class="modal-icon">↗</span
+      ><button
+        class="icon-button"
+        (click)="exportOpen.set(false)"
+        [disabled]="exporting()"
+        aria-label="Close export dialog"
+      >
+        ×
+      </button>
+    </div>
+    <p class="section-kicker">FROM YOUR DEVICE TO THE WORLD</p>
+    <h2 id="export-heading">Ready for its close-up.</h2>
+    <p class="modal-description">
+      Render your film right here. Nothing leaves your browser.
+    </p>
+    <fieldset [disabled]="exporting()">
+      <div class="field-grid">
+        <label
+          >Format<select
+            aria-label="Export format"
+            [ngModel]="exportFormat()"
+            (ngModelChange)="exportFormat.set($event)"
+          >
+            <option value="webm">WebM · VP9 / VP8</option>
+            <option value="mp4">MP4 · H.264</option>
+          </select></label
+        ><label
+          >Quality<select
+            aria-label="Export quality"
+            [ngModel]="exportQuality()"
+            (ngModelChange)="exportQuality.set($event)"
+          >
+            <option [ngValue]="2500000">Compact · 2.5 Mbps</option>
+            <option [ngValue]="6000000">High · 6 Mbps</option>
+            <option [ngValue]="12000000">Maximum · 12 Mbps</option>
+          </select></label
+        >
+      </div>
+      <label class="full-field"
+        >Render mode<select
+          aria-label="Export render mode"
+          [ngModel]="exportMode()"
+          (ngModelChange)="exportMode.set($event)"
+        >
+          <option value="auto">
+            Automatic · offline rendering when supported
+          </option>
+          <option value="realtime">
+            Compatibility · record in real time (WebM)
+          </option>
+        </select></label
+      >
+      <div class="field-grid">
+        <label
+          >Range start <span>s</span
+          ><input
+            aria-label="Export range start"
+            type="number"
+            min="0"
+            step="0.01"
+            [max]="duration()"
+            [ngModel]="exportStart()"
+            (ngModelChange)="exportStart.set($event)" /></label
+        ><label
+          >Range end <span>s</span
+          ><input
+            aria-label="Export range end"
+            type="number"
+            min="0"
+            step="0.01"
+            [max]="duration()"
+            [ngModel]="exportEnd()"
+            (ngModelChange)="exportEnd.set($event)"
+        /></label>
+      </div>
+    </fieldset>
+    <div class="export-summary">
+      <span
+        >{{ project().settings.width }} × {{ project().settings.height }}</span
+      ><span>{{ project().settings.fps }} fps</span
+      ><span>{{ time(exportEnd()-exportStart()) }}</span>
+    </div>
+    @if (exporting()) {
+    <div class="export-progress">
+      <div>
+        <span>{{ exportStage() }}</span
+        ><strong>{{ (exportProgress()*100).toFixed(0) }}%</strong>
+      </div>
+      <progress
+        max="1"
+        [value]="exportProgress()"
+        aria-label="Export progress"
+      ></progress>
+    </div>
+    }
+    <div class="modal-actions">
+      @if (exporting()) {<button
+        class="outline-button"
+        (click)="cancelExport()"
+      >
+        Cancel export</button
+      >} @else {<button class="outline-button" (click)="exportOpen.set(false)">
+        Back to editing</button
+      ><button class="primary" (click)="exportVideo()">
+        ↓ Export {{ exportFormat().toUpperCase() }}</button
+      >}
+    </div>
+    <p class="export-footnote">
+      Codec support depends on your browser. Chrome or Edge is recommended. 4K
+      and long projects need more memory.
+    </p>
+  </section>
+</div>
+} @if (helpOpen()) {
+<div class="modal-backdrop">
+  <section
+    class="modal-card help-dialog"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="help-heading"
+  >
+    <div class="modal-heading">
+      <span class="modal-icon">⌘</span
+      ><button
+        class="icon-button"
+        (click)="helpOpen.set(false)"
+        aria-label="Close keyboard shortcuts"
+      >
+        ×
+      </button>
+    </div>
+    <h2 id="help-heading">Keep your hands on the story.</h2>
+    <div class="shortcut-list">
+      <p><span>Play / pause</span><kbd>Space</kbd></p>
+      <p><span>Split at playhead</span><kbd>S</kbd></p>
+      <p><span>Undo / redo</span><kbd>⌘ / Ctrl Z · Shift Z</kbd></p>
+      <p><span>Duplicate</span><kbd>⌘ / Ctrl D</kbd></p>
+      <p><span>Copy / paste at playhead</span><kbd>⌘ / Ctrl C · V</kbd></p>
+      <p><span>Delete selected clips</span><kbd>Delete</kbd></p>
+      <p><span>Frame step / one second</span><kbd>← → · Shift ← →</kbd></p>
+      <p><span>Start / end</span><kbd>Home · End</kbd></p>
+      <p><span>Add marker</span><kbd>M</kbd></p>
+      <p><span>Multiple selection</span><kbd>Shift-click</kbd></p>
+    </div>
+    <p class="panel-hint">
+      Drag clip edges to trim. Drag the selected layer in the preview to
+      reposition it. All edits preserve your original media.
+    </p>
+  </section>
+</div>
+}
