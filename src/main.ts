@@ -24,7 +24,7 @@ const routes: Routes = [
       import("./portfolio/portfolio").then((m) => m.PortfolioComponent),
   },
   {
-    path: "whiteboard-video",
+    path: "video-editor",
     pathMatch: "full",
     title: "Indica Studio — Local Video Editor",
     loadComponent: () =>
@@ -32,12 +32,13 @@ const routes: Routes = [
     canDeactivate: [(component: VideoEditorComponent) => component.canLeave()],
   },
   {
-    path: "whiteboard-video/whiteboard",
+    path: "video-editor/whiteboard",
     title: "Whiteboard & Cutter · Indica Studio",
     loadComponent: () =>
       import("./whiteboard/app").then((m) => m.WhiteboardComponent),
     canDeactivate: [(component: WhiteboardComponent) => component.canLeave()],
   },
+  { path: "whiteboard-video", pathMatch: "prefix", redirectTo: "video-editor" },
   { path: "**", redirectTo: "" },
 ];
 

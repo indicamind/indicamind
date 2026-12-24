@@ -1,6 +1,6 @@
 # Indica Mind / Indica Studio
 
-Indica Mind is a static Angular portfolio with **Indica Studio**, a local video editor, at `/whiteboard-video`. The original whiteboard composer and video cutter remain at `/whiteboard-video/whiteboard`.
+Indica Mind is a static Angular portfolio with **Indica Studio**, a local video editor, at `/video-editor`. The original whiteboard composer and video cutter are at `/video-editor/whiteboard`. Existing bookmarks under `/whiteboard-video` redirect to the corresponding new routes.
 
 The editor has no backend, accounts, telemetry, cloud storage, or remote media processing. It uses browser IndexedDB, Canvas, Web Audio, WebCodecs, MediaRecorder, and Mediabunny. Imported files stay on the device.
 
@@ -13,7 +13,7 @@ npm ci
 npm start
 ```
 
-Open <http://127.0.0.1:4300/whiteboard-video>. Both the portfolio and editor use this one static development server. `npm run dev` is an alias.
+Open <http://127.0.0.1:4300/video-editor>. Both the portfolio and editor use this one static development server. `npm run dev` is an alias.
 
 ## Editing
 
@@ -74,7 +74,7 @@ The checks cover timeline/source math, audio scheduling, whiteboard/cutter compa
 npm run build
 ```
 
-Deploy `dist/indica-mind/browser` to any static host. Serve `index.html` for application routes such as `/whiteboard-video`. Serve `sw.js` and `offline-manifest.json` with revalidation; hashed JS/CSS can be cached long term. `postbuild` generates the offline manifest and versions the service worker against the built assets.
+Deploy `dist/indica-mind/browser` to any static host. Serve `index.html` for application routes such as `/video-editor`. Serve `sw.js` and `offline-manifest.json` with revalidation; hashed JS/CSS can be cached long term. `postbuild` generates the offline manifest and versions the service worker against the built assets.
 
 For a subdirectory, use `npm run build -- --base-href /your-subdirectory/` and configure the SPA fallback within that directory. All assets and the service worker resolve against Angular's base URL.
 

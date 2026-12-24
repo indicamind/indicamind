@@ -13,8 +13,7 @@ const fs = require("node:fs/promises");
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     await page.goto(
-      (process.env.TEST_BASE_URL || "http://127.0.0.1:4300") +
-        "/whiteboard-video",
+      (process.env.TEST_BASE_URL || "http://127.0.0.1:4300") + "/video-editor",
       { waitUntil: "networkidle" },
     );
     await page.waitForFunction(() =>

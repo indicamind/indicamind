@@ -72,7 +72,7 @@ const mime = {
     });
     assert.ok(cached >= 15);
     await context.setOffline(true);
-    await page.goto(base + "/whiteboard-video", { waitUntil: "networkidle" });
+    await page.goto(base + "/video-editor", { waitUntil: "networkidle" });
     await page.waitForFunction(() =>
       document
         .querySelector(".save-status")

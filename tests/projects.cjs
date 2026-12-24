@@ -16,7 +16,7 @@ const base = process.env.TEST_BASE_URL || "http://127.0.0.1:4300";
     });
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
-    await page.goto(base + "/whiteboard-video", { waitUntil: "networkidle" });
+    await page.goto(base + "/video-editor", { waitUntil: "networkidle" });
     await page.waitForFunction(() =>
       document
         .querySelector(".save-status")
@@ -232,7 +232,7 @@ const base = process.env.TEST_BASE_URL || "http://127.0.0.1:4300";
         },
       });
     });
-    await blocked.goto(base + "/whiteboard-video", {
+    await blocked.goto(base + "/video-editor", {
       waitUntil: "networkidle",
     });
     await blocked

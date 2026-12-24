@@ -25,6 +25,18 @@ const baseUrl = process.env.TEST_BASE_URL || "http://127.0.0.1:4300";
   try {
     await page.goto(baseUrl, { waitUntil: "networkidle" });
     assert.equal(await page.locator("#websites article").count(), 2);
+    const editorUrl = baseUrl + "/video-editor";
+    assert.equal(
+      await page.locator(".whiteboard-card .visit-button").getAttribute("href"),
+      "/video-editor",
+    );
+    for (const suffix of ["", "/whiteboard"]) {
+      await page.goto(baseUrl + "/whiteboard-video" + suffix, {
+        waitUntil: "networkidle",
+      });
+      assert.equal(page.url(), editorUrl + suffix);
+    }
+    await page.goto(baseUrl, { waitUntil: "networkidle" });
     await page
       .getByRole("link", { name: "Whiteboard Video", exact: true })
       .click();
@@ -32,6 +44,7 @@ const baseUrl = process.env.TEST_BASE_URL || "http://127.0.0.1:4300";
       .getByRole("link", { name: "Whiteboard & Cutter ↗", exact: true })
       .click();
     await page.getByRole("heading", { name: "Build your story" }).waitFor();
+    assert.equal(page.url(), editorUrl + "/whiteboard");
     await page.waitForFunction(() => !!document.querySelector("canvas"));
     const svg = Buffer.from(
       '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#ecf0ff"/><circle cx="160" cy="90" r="50" fill="#4566dc"/></svg>',
@@ -333,7 +346,7 @@ const baseUrl = process.env.TEST_BASE_URL || "http://127.0.0.1:4300";
         },
       });
     });
-    await blocked.goto(baseUrl + "/whiteboard-video/whiteboard", {
+    await blocked.goto(baseUrl + "/video-editor/whiteboard", {
       waitUntil: "networkidle",
     });
     await blocked

@@ -93,7 +93,7 @@ const launch = {
     '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#ecbc64"/><circle cx="160" cy="90" r="55" fill="#3654aa"/></svg>',
   );
   try {
-    await page.goto(baseUrl + "/whiteboard-video", {
+    await page.goto(baseUrl + "/video-editor", {
       waitUntil: "networkidle",
     });
     await saved();
