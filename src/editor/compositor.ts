@@ -34,7 +34,7 @@ export class Compositor {
     time: number,
     canvas: HTMLCanvasElement,
     source: SourceProvider,
-    selected?: string,
+    drawingBoardId?: string,
   ): void {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
@@ -66,35 +66,42 @@ export class Compositor {
           t.scale * (clip.flipY ? -1 : 1),
         );
         const unit = w / project.settings.width;
-        ctx.filter =
-          "brightness(" +
-          clip.brightness +
-          ") contrast(" +
-          clip.contrast +
-          ") saturate(" +
-          clip.saturation +
-          ") blur(" +
-          clip.blur * unit +
-          "px)";
+        if (
+          clip.brightness !== 1 ||
+          clip.contrast !== 1 ||
+          clip.saturation !== 1 ||
+          clip.blur
+        )
+          ctx.filter =
+            "brightness(" +
+            clip.brightness +
+            ") contrast(" +
+            clip.contrast +
+            ") saturate(" +
+            clip.saturation +
+            ") blur(" +
+            clip.blur * unit +
+            "px)";
         if (clip.kind === "text") this.text(ctx, clip, w, h, unit);
         else if (clip.kind === "shape") this.shape(ctx, clip, w, h, unit);
         else if (clip.kind === "color") {
           ctx.fillStyle = clip.color;
           ctx.fillRect(-w / 2, -h / 2, w, h);
         } else if (clip.kind === "whiteboard")
-          this.whiteboard(ctx, clip, project, local, w, h, source);
+          this.whiteboard(
+            ctx,
+            clip,
+            project,
+            local,
+            w,
+            h,
+            source,
+            drawingBoardId === clip.id,
+          );
         else {
           const asset = project.media.find((m) => m.id === clip.mediaId);
           const frame = asset ? source(clip, asset) : undefined;
           if (frame) this.media(ctx, clip, frame, w, h);
-        }
-        if (selected === clip.id) {
-          ctx.filter = "none";
-          ctx.globalAlpha = 1;
-          ctx.strokeStyle = "#9b8aff";
-          ctx.lineWidth = 2;
-          ctx.setLineDash([6, 4]);
-          ctx.strokeRect(-w * 0.45, -h * 0.45, w * 0.9, h * 0.9);
         }
         ctx.restore();
       }
@@ -242,6 +249,126 @@ export class Compositor {
     w: number,
     h: number,
     source: SourceProvider,
+    drawing: boolean,
+  ): void {
+    ctx.beginPath();
+    ctx.rect(-w / 2, -h / 2, w, h);
+    ctx.clip();
+    if (!c.transparentBoard) this.boardPaper(ctx, c, p, w, h, source);
+    const ids = c.mediaIds ?? (c.mediaId ? [c.mediaId] : []);
+    const count = ids.length;
+    const ink = c.boardInk ?? [];
+    const progress = drawing
+      ? 1
+      : clamp(
+          (c.inPoint + local * c.speed) /
+            (c.revealDuration || c.duration * c.speed),
+          0,
+          1,
+        );
+    // Images appear first. Freehand strokes then replay in drawing order.
+    const phase = progress * (count + (ink.length ? 1 : 0));
+    const columns = count <= 1 ? 1 : Math.ceil(Math.sqrt(count));
+    const rows = Math.ceil(count / columns);
+    ids.forEach((id, index) => {
+      const part = clamp(phase - index, 0, 1);
+      if (!part) return;
+      const asset = p.media.find((m) => m.id === id);
+      const frame = asset && source(c, asset);
+      if (!frame) return;
+      const scale = Math.min(
+        ((w / columns) * 0.88) / frame.width,
+        ((h / rows) * 0.86) / frame.height,
+      );
+      const dw = frame.width * scale,
+        dh = frame.height * scale,
+        x = -w / 2 + (((index % columns) + 0.5) * w) / columns - dw / 2,
+        y = -h / 2 + ((Math.floor(index / columns) + 0.5) * h) / rows - dh / 2;
+      const strips = 32;
+      const reveal = part * strips;
+      ctx.save();
+      ctx.beginPath();
+      for (let row = 0; row < reveal; row++) {
+        const fraction = Math.min(1, reveal - row);
+        ctx.rect(
+          row % 2 ? x + dw * (1 - fraction) : x,
+          y + (row * dh) / strips,
+          dw * fraction,
+          dh / strips + 0.5,
+        );
+      }
+      ctx.clip();
+      ctx.drawImage(frame.source, x, y, dw, dh);
+      ctx.restore();
+      if (c.whiteboardHand && part < 0.995) {
+        const row = Math.floor(reveal),
+          fraction = reveal - row;
+        this.drawHand(
+          ctx,
+          w,
+          local,
+          x + dw * (row % 2 ? 1 - fraction : fraction),
+          y + ((row + 0.5) * dh) / strips,
+        );
+      }
+    });
+    if (!ink.length || phase <= count) return;
+    const length = ink.reduce((n, s) => n + s.points.length, 0);
+    let remaining = (phase - count) * length;
+    ctx.lineCap = ctx.lineJoin = "round";
+    for (const stroke of ink) {
+      const points = stroke.points;
+      let [x, y] = points[0];
+      ctx.beginPath();
+      ctx.moveTo((x - 0.5) * w, (y - 0.5) * h);
+      ctx.lineWidth = (stroke.width * w) / 1920;
+      ctx.strokeStyle = stroke.color;
+      for (let i = 1; i < points.length && i <= Math.ceil(remaining); i++) {
+        const fraction = Math.min(1, remaining - i + 1);
+        x += (points[i][0] - x) * fraction;
+        y += (points[i][1] - y) * fraction;
+        ctx.lineTo((x - 0.5) * w, (y - 0.5) * h);
+      }
+      if (points.length === 1) ctx.lineTo((x - 0.5) * w, (y - 0.5) * h);
+      ctx.stroke();
+      remaining -= points.length;
+      if (remaining <= 0) {
+        if (c.whiteboardHand && progress < 0.995)
+          this.drawHand(ctx, w, local, (x - 0.5) * w, (y - 0.5) * h);
+        break;
+      }
+    }
+  }
+
+  private drawHand(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    local: number,
+    x: number,
+    y: number,
+  ): void {
+    if (!this.hand.complete || !this.hand.naturalWidth) return;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(Math.sin(local * 22) * 0.04);
+    const scale = (w / 1920) * 0.5;
+    ctx.drawImage(
+      this.hand,
+      -654 * scale,
+      -35 * scale,
+      this.hand.naturalWidth * scale,
+      this.hand.naturalHeight * scale,
+    );
+    ctx.restore();
+  }
+
+  private boardPaper(
+    ctx: CanvasRenderingContext2D,
+    c: Clip,
+    p: EditorProject,
+    w: number,
+    h: number,
+    source: SourceProvider,
   ): void {
     ctx.fillStyle = c.whiteboardBackground;
     ctx.fillRect(-w / 2, -h / 2, w, h);
@@ -301,72 +428,5 @@ export class Compositor {
       }
       ctx.restore();
     }
-    const ids = c.mediaIds ?? (c.mediaId ? [c.mediaId] : []);
-    const count = ids.length;
-    const columns = count <= 1 ? 1 : Math.ceil(Math.sqrt(count));
-    const rows = Math.ceil(count / columns);
-    ids.forEach((id, index) => {
-      const asset = p.media.find((m) => m.id === id);
-      if (!asset) return;
-      const frame = source(c, asset);
-      if (!frame) return;
-      const progress = clamp(
-        ((c.inPoint + local * c.speed) /
-          (c.revealDuration || c.duration * c.speed)) *
-          count -
-          index,
-        0,
-        1,
-      );
-      if (!progress) return;
-      const cellW = (w / columns) * 0.88,
-        cellH = (h / rows) * 0.86,
-        scale = Math.min(cellW / frame.width, cellH / frame.height);
-      const dw = frame.width * scale,
-        dh = frame.height * scale,
-        x = -w / 2 + (((index % columns) + 0.5) * w) / columns - dw / 2,
-        y = -h / 2 + ((Math.floor(index / columns) + 0.5) * h) / rows - dh / 2;
-      const strips = 32;
-      const reveal = progress * strips;
-      for (let row = 0; row < strips; row++) {
-        const part = clamp(reveal - row, 0, 1);
-        if (!part) break;
-        const rh = dh / strips;
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(
-          row % 2 ? x + dw * (1 - part) : x,
-          y + row * rh,
-          dw * part,
-          rh + 0.5,
-        );
-        ctx.clip();
-        ctx.drawImage(frame.source, x, y, dw, dh);
-        ctx.restore();
-      }
-      if (
-        c.whiteboardHand &&
-        progress < 0.995 &&
-        this.hand.complete &&
-        this.hand.naturalWidth
-      ) {
-        const row = Math.min(strips - 1, Math.floor(reveal)),
-          part = reveal - row;
-        const hx = x + dw * (row % 2 ? 1 - part : part),
-          hy = y + ((row + 0.5) * dh) / strips;
-        ctx.save();
-        ctx.translate(hx, hy);
-        ctx.rotate(Math.sin(local * 22) * 0.04);
-        const handScale = (w / 1920) * 0.5;
-        ctx.drawImage(
-          this.hand,
-          -654 * handScale,
-          -35 * handScale,
-          this.hand.naturalWidth * handScale,
-          this.hand.naturalHeight * handScale,
-        );
-        ctx.restore();
-      }
-    });
   }
 }

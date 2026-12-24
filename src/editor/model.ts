@@ -30,6 +30,12 @@ export interface Transform {
 export interface Keyframe extends Transform {
   time: number;
 }
+export interface BoardStroke {
+  color: string;
+  width: number;
+  // Coordinates are fractions of the untransformed board.
+  points: [number, number][];
+}
 export interface Clip extends Transform {
   id: string;
   trackId: string;
@@ -79,6 +85,8 @@ export interface Clip extends Transform {
   whiteboardPattern: string;
   whiteboardAccent: string;
   whiteboardHand: boolean;
+  boardInk?: BoardStroke[];
+  transparentBoard?: boolean;
   revealDuration: number;
 }
 export interface Marker {
@@ -599,6 +607,22 @@ export function validateProject(value: unknown): EditorProject {
       muted: !!c.muted,
       shadow: !!c.shadow,
       whiteboardHand: !!c.whiteboardHand,
+      transparentBoard: !!c.transparentBoard,
+      boardInk:
+        c.kind === "whiteboard" && Array.isArray(c.boardInk)
+          ? c.boardInk.map((stroke): BoardStroke => {
+              if (!Array.isArray(stroke?.points) || !stroke.points.length)
+                throw new Error("Invalid whiteboard drawing");
+              return {
+                color: color(stroke.color, "#20304a"),
+                width: finite(stroke.width, 6, 1, 60),
+                points: stroke.points.map((point) => [
+                  finite(point?.[0], 0, 0, 1),
+                  finite(point?.[1], 0, 0, 1),
+                ]),
+              };
+            })
+          : undefined,
       whiteboardBackgroundMediaId: media.some(
         (m) => m.id === c.whiteboardBackgroundMediaId && m.kind === "image",
       )

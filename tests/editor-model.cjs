@@ -5,7 +5,7 @@ const esbuild = require("esbuild");
 if (!globalThis.crypto) globalThis.crypto = require("node:crypto").webcrypto;
 (async () => {
   await fs.mkdir("test-results", { recursive: true });
-  for (const name of ["model", "media"])
+  for (const name of ["model", "media", "whiteboard"])
     await esbuild.build({
       entryPoints: ["src/editor/" + name + ".ts"],
       bundle: true,
@@ -40,6 +40,45 @@ if (!globalThis.crypto) globalThis.crypto = require("node:crypto").webcrypto;
   assert.equal(b2.revealDuration, 8);
   assert.equal(b2.inPoint, 3);
   assert.equal((b2.inPoint + 2 * b2.speed) / b2.revealDuration, 5 / 8);
+  const { boardPoint, fitBoardsToAudio } = require(
+    path.resolve("test-results/whiteboard.cjs"),
+  );
+  assert.deepEqual(
+    boardPoint({ ...board, flipX: true }, 0, 0.25, 0.75, 16 / 9),
+    [0.75, 0.75],
+  );
+  const rotated = boardPoint({ ...board, rotation: 90 }, 0, 0.5, 1, 2);
+  assert.ok(
+    Math.abs(rotated[0] - 0.75) < 1e-9 && Math.abs(rotated[1] - 0.5) < 1e-9,
+  );
+  const lane = {
+    ...m.emptyProject(),
+    clips: [
+      b1,
+      b2,
+      m.newClip("video", "v1", 8, 2),
+      m.newClip("audio", "a", 0, 18),
+    ],
+  };
+  const fitted = fitBoardsToAudio(lane, "v1");
+  assert.deepEqual(
+    fitted.map((c) => [c.start, c.duration]),
+    [
+      [0, 6],
+      [6, 10],
+      [16, 2],
+      [0, 18],
+    ],
+  );
+  assert.equal(fitted[1].inPoint / fitted[1].revealDuration, 3 / 8);
+  assert.throws(
+    () => fitBoardsToAudio({ ...lane, clips: [board] }, "v1"),
+    /audio/,
+  );
+  assert.throws(
+    () => fitBoardsToAudio({ ...lane, clips: [...lane.clips, board] }, "v1"),
+    /overlapping/,
+  );
   const animated = {
     ...m.newClip("image", "v1", 0, 10),
     keyframes: [

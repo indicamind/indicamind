@@ -12,7 +12,6 @@ import {
   withInMemoryScrolling,
 } from "@angular/router";
 import type { Routes } from "@angular/router";
-import type { WhiteboardComponent } from "./whiteboard/app";
 import type { VideoEditorComponent } from "./editor/editor";
 
 const routes: Routes = [
@@ -31,14 +30,18 @@ const routes: Routes = [
       import("./editor/editor").then((m) => m.VideoEditorComponent),
     canDeactivate: [(component: VideoEditorComponent) => component.canLeave()],
   },
+  // Bookmarks from both previous studios now open the same timeline.
   {
     path: "video-editor/whiteboard",
-    title: "Whiteboard & Cutter · Indica Studio",
-    loadComponent: () =>
-      import("./whiteboard/app").then((m) => m.WhiteboardComponent),
-    canDeactivate: [(component: WhiteboardComponent) => component.canLeave()],
+    redirectTo: "video-editor",
+    pathMatch: "full",
   },
-  { path: "whiteboard-video", pathMatch: "prefix", redirectTo: "video-editor" },
+  {
+    path: "whiteboard-video/whiteboard",
+    redirectTo: "video-editor",
+    pathMatch: "full",
+  },
+  { path: "whiteboard-video", redirectTo: "video-editor", pathMatch: "full" },
   { path: "**", redirectTo: "" },
 ];
 

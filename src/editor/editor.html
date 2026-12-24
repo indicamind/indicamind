@@ -46,10 +46,36 @@
     </div>
   </header>
   <div class="workspace-bar">
-    <div class="workspace-links">
-      <span class="workspace-active">Timeline editor</span
-      ><a routerLink="/video-editor/whiteboard">Whiteboard &amp; Cutter ↗</a>
-    </div>
+    <nav class="panel-tabs" aria-label="Editor library sections">
+      <button
+        [class.active]="panel() === 'media'"
+        [attr.aria-pressed]="panel() === 'media'"
+        (click)="showPanel('media')"
+      >
+        Media <span>{{ project().media.length }}</span>
+      </button>
+      <button
+        [class.active]="panel() === 'whiteboard'"
+        [attr.aria-pressed]="panel() === 'whiteboard'"
+        (click)="showPanel('whiteboard')"
+      >
+        Whiteboard
+      </button>
+      <button
+        [class.active]="panel() === 'titles'"
+        [attr.aria-pressed]="panel() === 'titles'"
+        (click)="showPanel('titles')"
+      >
+        Create
+      </button>
+      <button
+        [class.active]="panel() === 'projects'"
+        [attr.aria-pressed]="panel() === 'projects'"
+        (click)="openProjects()"
+      >
+        Projects
+      </button>
+    </nav>
     <div class="workspace-meta">
       <span class="local-indicator"><i></i> 100% on device</span
       ><button
@@ -67,27 +93,7 @@
     [attr.inert]="!ready() || busy() || exporting() ? '' : null"
   >
     <aside class="asset-panel" aria-label="Project library">
-      <nav class="panel-tabs" aria-label="Editor library sections">
-        <button
-          [class.active]="panel() === 'media'"
-          (click)="panel.set('media')"
-        >
-          Media <span>{{ project().media.length }}</span>
-        </button>
-        <button
-          [class.active]="panel() === 'titles'"
-          (click)="panel.set('titles')"
-        >
-          Create
-        </button>
-        <button
-          [class.active]="panel() === 'projects'"
-          (click)="openProjects()"
-        >
-          Projects
-        </button>
-      </nav>
-      <div class="panel-content">
+      <div #tools class="panel-content">
         @if (panel() === 'media') {
         <label class="import-button"
           ><input
@@ -187,7 +193,7 @@
           <strong>{{ asset.name }}</strong>
           <div>
             <button (click)="addAsset(asset)">＋ Add to timeline</button>@if
-            (asset.kind === 'image') {<button (click)="addAsset(asset,true)">
+            (asset.kind === 'image') {<button (click)="addBoards([asset])">
               ✎ Whiteboard reveal</button
             >}<button class="danger-text" (click)="removeMedia(asset)">
               Remove from library
@@ -211,6 +217,177 @@
             Include microphone in video recordings</label
           >
         </div>
+        } @else if (panel() === 'whiteboard') {
+        <section class="board-tools">
+          <label class="import-button">
+            <input
+              type="file"
+              accept="image/*"
+              multiple
+              aria-label="Import whiteboard images"
+              (change)="uploadBoards($event,'new')"
+            />
+            ＋ Images to whiteboard
+          </label>
+          <div class="board-new">
+            <button class="outline-button" (click)="addBoards([])">
+              ✎ Draw a scene
+            </button>
+            <label
+              >Seconds<input
+                type="number"
+                min="0.1"
+                max="3600"
+                step="0.5"
+                aria-label="New scene duration"
+                [ngModel]="sceneSeconds()"
+                (ngModelChange)="sceneSeconds.set($event)"
+            /></label>
+          </div>
+          <label class="check-row"
+            ><input
+              type="checkbox"
+              [ngModel]="groupImages()"
+              (ngModelChange)="groupImages.set($event)"
+            />Combine images on one board</label
+          >
+          @if (selected(); as board) { @if (board.kind === 'whiteboard') {
+          <fieldset [disabled]="selectedLocked()" class="board-selection">
+            <h3>Selected scene</h3>
+            <div class="board-buttons">
+              <button
+                class="outline-button"
+                [class.drawing]="penBoard()"
+                [attr.aria-pressed]="!!penBoard()"
+                (click)="togglePen()"
+              >
+                {{penBoard() ? '✓ Finish drawing' : '✎ Draw on preview'}}
+              </button>
+              <button class="outline-button" (click)="previewClip(board)">
+                ▶ Replay
+              </button>
+            </div>
+            @if (penBoard()) {
+            <div class="field-grid">
+              <label
+                >Pen color<input
+                  type="color"
+                  [ngModel]="penColor()"
+                  (ngModelChange)="penColor.set($event)"
+              /></label>
+              <label
+                >Width · {{penWidth()}}<input
+                  type="range"
+                  min="1"
+                  max="60"
+                  aria-label="Pen width"
+                  [ngModel]="penWidth()"
+                  (ngModelChange)="penWidth.set($event)"
+              /></label>
+            </div>
+            } @if (board.boardInk?.length) {
+            <button class="danger-text" (click)="updateClip('boardInk',[])">
+              Clear drawing
+            </button>
+            } @for (image of boardImages(); track $index; let i = $index) {
+            <div class="board-image">
+              <img [src]="thumbnail(image)" alt="" />
+              <span [title]="image.name">{{image.name}}</span>
+              <button
+                class="icon-button"
+                [disabled]="$first"
+                [attr.aria-label]="'Move image ' + (i+1) + ' earlier'"
+                (click)="editBoardImages(i,-1)"
+              >
+                ↑
+              </button>
+              <button
+                class="icon-button"
+                [disabled]="$last"
+                [attr.aria-label]="'Move image ' + (i+1) + ' later'"
+                (click)="editBoardImages(i,1)"
+              >
+                ↓
+              </button>
+              <button
+                class="icon-button"
+                [attr.aria-label]="'Remove image ' + (i+1) + ' from board'"
+                (click)="editBoardImages(i,0)"
+              >
+                ×
+              </button>
+            </div>
+            }
+            <label class="outline-button">
+              <input
+                type="file"
+                accept="image/*"
+                multiple
+                aria-label="Add images to selected board"
+                (change)="uploadBoards($event,'append')"
+              />
+              ＋ Add images to this scene
+            </label>
+          </fieldset>
+          } @else if (board.kind === 'image' || board.kind === 'video') {
+          <button
+            class="outline-button convert-board"
+            [disabled]="selectedLocked()"
+            (click)="drawOverClip(board)"
+          >
+            ✎ Draw over selected clip
+          </button>
+          @if (board.kind === 'image') {
+          <button
+            class="outline-button"
+            [disabled]="selectedLocked()"
+            (click)="convertImage()"
+          >
+            Animate selected image
+          </button>
+          } } } @if (boards().length) {
+          <h3>Scenes on timeline · {{boards().length}}</h3>
+          @for (scene of boards(); track scene.id) {
+          <button
+            class="board-scene"
+            [class.current]="scene.id === selected()?.id"
+            (click)="focusBoard(scene)"
+          >
+            <span>{{$index+1}}</span>
+            <strong>{{scene.name}}</strong
+            ><small>{{scene.duration.toFixed(2)}}s</small>
+          </button>
+          } } @else {
+          <p class="panel-hint">
+            Add a drawing or an image sequence to your video track. Play the
+            timeline to see the pencil bring each scene to life.
+          </p>
+          } @if (images().length) {
+          <h3>From your library</h3>
+          @for (image of images(); track image.id) {
+          <div class="board-image">
+            <img [src]="thumbnail(image)" alt="" />
+            <span [title]="image.name">{{image.name}}</span>
+            <button
+              class="outline-button"
+              [attr.aria-label]="'New scene from ' + image.name"
+              (click)="addBoards([image])"
+            >
+              New
+            </button>
+            @if (selected()?.kind === 'whiteboard') {
+            <button
+              class="outline-button"
+              [disabled]="selectedLocked()"
+              [attr.aria-label]="'Add ' + image.name + ' to board'"
+              (click)="addBoards([image],'append')"
+            >
+              Add
+            </button>
+            }
+          </div>
+          } }
+        </section>
         } @else if (panel() === 'titles') {
         <p class="section-kicker">A LITTLE EXTRA EXPRESSION</p>
         <h2>Make it yours.</h2>
@@ -333,12 +510,15 @@
       <div class="preview-stage" [class.empty]="!duration()">
         <canvas
           #preview
+          [class.pen-active]="penBoard()"
           width="1920"
           height="1080"
           (pointerdown)="beginCanvasDrag($event)"
           aria-label="Film preview canvas"
         ></canvas
-        >@if (!duration()) {
+        >@if (penBoard()) {<span class="drawing-label"
+          >✎ Drawing · Play to animate</span
+        >} @if (!duration()) {
         <div class="preview-empty">
           <span class="empty-play" aria-hidden="true">▶</span>
           <p>Every great story<br /><em>starts with a first frame.</em></p>
@@ -350,9 +530,10 @@
               (change)="importFiles($event)"
               aria-label="Import your first media"
             />＋ Import your media</label
-          ><small
-            >Or add a title from Create to start with a blank canvas.</small
           >
+          <button class="start-board" (click)="addBoards([])">
+            ✎ Start with a whiteboard
+          </button>
         </div>
         }
       </div>
@@ -397,9 +578,10 @@
       />
       <div class="preview-note">
         <span
-          >✦ {{ selection().length ? 'Drag the selected layer in the preview to
-          reposition it.' : 'Your footage, your story. No uploads. No accounts.'
-          }}</span
+          >✦ {{ penBoard() ? 'Draw directly on the preview. Undo removes a
+          stroke.' : selection().length ? 'Drag the selected layer in the
+          preview to reposition it.' : 'Your footage, your story. No uploads. No
+          accounts.' }}</span
         ><button (click)="helpOpen.set(true)">Keyboard shortcuts ↗</button>
       </div>
     </section>
@@ -410,7 +592,7 @@
         (selected()) {<button
           class="icon-button"
           aria-label="Deselect clips"
-          (click)="selection.set([])"
+          (click)="selection.set([]); draw()"
         >
           ×</button
         >}
@@ -428,6 +610,15 @@
           }
         </div>
         <fieldset [disabled]="selectedLocked()">
+          @if ((c.kind === 'image' || c.kind === 'video') && panel() !==
+          'whiteboard') {
+          <button
+            class="outline-button convert-board"
+            (click)="drawOverClip(c)"
+          >
+            ✎ Draw over selected clip
+          </button>
+          }
           <details open>
             <summary>Timing</summary>
             <div class="field-grid">
@@ -474,9 +665,26 @@
                 </select></label
               >
             </div>
-            <p class="field-note">
-              Source out: {{ (c.inPoint + c.duration * c.speed).toFixed(2) }}s
-            </p>
+            <label class="full-field"
+              >Source out (seconds)
+              <input
+                aria-label="Source out point"
+                type="number"
+                step="0.01"
+                [min]="c.inPoint"
+                [max]="selectedAsset()?.duration ?? 86400"
+                [value]="seconds(c.inPoint + c.duration*c.speed)"
+                (change)="setSourceOut(c,$any($event.target))"
+              />
+            </label>
+            <div class="board-buttons">
+              <button class="outline-button" (click)="previewClip(c)">
+                ▶ Preview cut
+              </button>
+              <button class="outline-button" (click)="openExport(c)">
+                Export range
+              </button>
+            </div>
             }
             <label class="full-field"
               >Track<select
@@ -627,26 +835,115 @@
             </div>
             }
           </details>
+          } @if (c.kind === 'image') {
+          <button class="outline-button convert-board" (click)="convertImage()">
+            ✎ Turn into whiteboard scene
+          </button>
           } @if (c.kind === 'whiteboard') {
-          <details open>
+          <details open class="board-settings">
             <summary>Whiteboard reveal</summary>
-            <label class="full-field"
-              >Paper color<input
-                type="color"
-                [ngModel]="c.whiteboardBackground"
-                (ngModelChange)="updateClip('whiteboardBackground',$event)" /></label
-            ><label class="check-row"
+            @if (panel() !== 'whiteboard') {
+            <button class="outline-button" (click)="focusBoard(c)">
+              Edit images &amp; drawing
+            </button>
+            }
+            <label class="check-row"
               ><input
                 type="checkbox"
                 [ngModel]="c.whiteboardHand"
                 (ngModelChange)="updateClip('whiteboardHand',$event)"
-              />
-              Show drawing hand</label
+              />Show drawing hand</label
             >
-            <p class="field-note">
-              Images are revealed in sequence. Use the Whiteboard workspace to
-              compose pages with multiple images.
-            </p>
+            <label class="check-row"
+              ><input
+                type="checkbox"
+                [ngModel]="c.transparentBoard"
+                (ngModelChange)="updateClip('transparentBoard',$event)"
+              />Transparent overlay</label
+            >
+            @if (!c.transparentBoard) {
+            <div class="board-palettes" aria-label="Whiteboard templates">
+              @for (theme of themes; track theme.id) {
+              <button
+                [style.background]="theme.base"
+                [style.color]="theme.accent"
+                [attr.aria-label]="theme.name"
+                [title]="theme.name"
+                (click)="setBoardTheme(theme.id)"
+              >
+                {{theme.glyph}}
+              </button>
+              }
+            </div>
+            <label class="full-field"
+              >Background
+              <select
+                aria-label="Board background"
+                [ngModel]="c.whiteboardBackgroundMediaId ?? ''"
+                (ngModelChange)="updateClip('whiteboardBackgroundMediaId',$event || undefined)"
+              >
+                <option value="">Paper &amp; pattern</option>
+                @for (image of images(); track image.id) {
+                <option [value]="image.id">{{image.name}}</option>
+                }
+              </select>
+            </label>
+            @if (!c.whiteboardBackgroundMediaId) {
+            <label class="full-field"
+              >Pattern
+              <select
+                aria-label="Board pattern"
+                [ngModel]="c.whiteboardPattern"
+                (ngModelChange)="updateClip('whiteboardPattern',$event)"
+              >
+                @for (pattern of
+                ['plain','dots','lines','grid','paper','chalk']; track pattern)
+                {
+                <option [value]="pattern">{{pattern}}</option>
+                }
+              </select>
+            </label>
+            <div class="field-grid">
+              <label
+                >Paper color<input
+                  type="color"
+                  [ngModel]="c.whiteboardBackground"
+                  (ngModelChange)="updateClip('whiteboardBackground',$event)"
+              /></label>
+              <label
+                >Pattern color<input
+                  type="color"
+                  [ngModel]="c.whiteboardAccent"
+                  (ngModelChange)="updateClip('whiteboardAccent',$event)"
+              /></label>
+            </div>
+            }
+            <label class="outline-button"
+              ><input
+                aria-label="Upload board background"
+                type="file"
+                accept="image/*"
+                (change)="uploadBoards($event,'background')"
+              />Upload background</label
+            >
+            }
+            <label class="full-field"
+              >Reveal seconds · 0 fits scene<input
+                type="number"
+                min="0"
+                step="0.1"
+                aria-label="Reveal seconds"
+                [ngModel]="c.revealDuration"
+                (ngModelChange)="updateClip('revealDuration',$event)"
+            /></label>
+            @if (boards().length > 1) {
+            <button class="outline-button" (click)="styleAllBoards()">
+              Apply style to all unlocked boards
+            </button>
+            }
+            <button class="outline-button" (click)="fitBoards()">
+              Fit this track’s boards to audio
+            </button>
           </details>
           } @if (c.kind !== 'audio') {
           <details open>

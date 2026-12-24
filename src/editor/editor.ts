@@ -9,8 +9,9 @@ import {
   signal,
 } from "@angular/core";
 import { FormsModule } from "@angular/forms";
-import { RouterLink } from "@angular/router";
+import { boardAppearance, boardPoint, fitBoardsToAudio } from "./whiteboard";
 import {
+  BoardStroke,
   Clip,
   ClipKind,
   EditorProject,
@@ -68,7 +69,7 @@ type DragState = {
 };
 @Component({
   selector: "app-video-editor",
-  imports: [FormsModule, RouterLink],
+  imports: [FormsModule],
   templateUrl: "./editor.html",
   styleUrl: "./editor.css",
 })
@@ -84,7 +85,39 @@ export class VideoEditorComponent implements AfterViewInit, OnDestroy {
   readonly selection = signal<string[]>([]);
   readonly selectedMedia = signal("");
   readonly selectedTrack = signal("");
-  readonly panel = signal<"media" | "titles" | "projects">("media");
+  @ViewChild("tools") private tools?: ElementRef<HTMLDivElement>;
+  readonly panel = signal<"media" | "titles" | "whiteboard" | "projects">(
+    "media",
+  );
+  readonly themes = [
+    ["plain", "Plain white", ""],
+    ["warm", "Warm paper", "⋰"],
+    ["grid", "Dotted paper", "⠿"],
+    ["notebook", "Notebook", "≡"],
+    ["theme-6-grid", "Blue grid", "▦"],
+    ["chalkboard", "Chalkboard", "✎"],
+  ].map(([id, name, glyph]) => ({ id, name, glyph, ...whiteboardStyle(id) }));
+  readonly groupImages = signal(false);
+  readonly sceneSeconds = signal(5);
+  readonly penBoard = signal("");
+  readonly penColor = signal("#325ac8");
+  readonly penWidth = signal(8);
+  readonly images = computed(() =>
+    this.project().media.filter((m) => m.kind === "image"),
+  );
+  readonly boards = computed(() =>
+    this.project()
+      .clips.filter((c) => c.kind === "whiteboard")
+      .sort((a, b) => a.start - b.start),
+  );
+  readonly boardImages = computed(() =>
+    (this.selected()?.mediaIds ?? [])
+      .map((id) => this.images().find((a) => a.id === id))
+      .filter((a): a is MediaAsset => !!a),
+  );
+  private ink?: { id: string; pointer: number; stroke: BoardStroke };
+  private previewEnd?: number;
+  private legacyStore = new ProjectStore();
   readonly search = signal("");
   readonly mediaFilter = signal("all");
   readonly status = signal("Opening local projects…");
@@ -219,6 +252,7 @@ export class VideoEditorComponent implements AfterViewInit, OnDestroy {
   private captureAt = 0;
   private captureStarted = 0;
   readonly time = formatTime;
+  readonly seconds = roundTime;
 
   async ngAfterViewInit(): Promise<void> {
     try {
@@ -261,7 +295,7 @@ export class VideoEditorComponent implements AfterViewInit, OnDestroy {
     };
   }
   private change(update: (p: EditorProject) => EditorProject, key = ""): void {
-    if (this.exporting() || this.busy() || this.drag) return;
+    if (this.exporting() || this.busy() || this.drag || this.ink) return;
     this.pause();
     const before = this.project();
     const next = update(this.snapshot(before));
@@ -381,6 +415,8 @@ export class VideoEditorComponent implements AfterViewInit, OnDestroy {
     clearTimeout(this.saveTimer);
     this.library.dispose();
     this.library = new MediaLibrary(() => this.draw());
+    this.penBoard.set("");
+    this.ink = undefined;
     this.project.set(project);
     this.selection.set([]);
     this.selectedMedia.set("");
@@ -409,7 +445,8 @@ export class VideoEditorComponent implements AfterViewInit, OnDestroy {
       !this.busy() &&
       !this.exporting() &&
       !this.recording() &&
-      !this.capturePending()
+      !this.capturePending() &&
+      !this.ink
     );
   }
   private notify(error: unknown): void {
@@ -426,7 +463,7 @@ export class VideoEditorComponent implements AfterViewInit, OnDestroy {
     const p = emptyProject("Untitled film " + (this.projects().length + 1));
     this.adopt(p);
     await this.persist();
-    this.panel.set("media");
+    this.showPanel("media");
   }
   async switchProject(id: string): Promise<void> {
     if (
@@ -505,6 +542,8 @@ export class VideoEditorComponent implements AfterViewInit, OnDestroy {
     );
     const clip = this.project().clips.find((c) => c.id === id);
     if (clip) this.selectedTrack.set(clip.trackId);
+    if (clip?.kind === "whiteboard" && !multi && this.panel() !== "whiteboard")
+      this.showPanel("whiteboard");
     this.draw();
   }
   clipsFor(trackId: string): Clip[] {
@@ -571,7 +610,7 @@ export class VideoEditorComponent implements AfterViewInit, OnDestroy {
     if (additions.length) {
       this.change((p) => ({ ...p, media: [...p.media, ...additions] }));
       this.selectedMedia.set(additions[0].id);
-      this.panel.set("media");
+      this.showPanel("media");
       this.mediaVersion.update((n) => n + 1);
       if (place) {
         let cursor = start ?? this.playhead();
@@ -625,7 +664,262 @@ export class VideoEditorComponent implements AfterViewInit, OnDestroy {
       ) ?? this.project().tracks.find((t) => t.kind === wants && !t.locked)
     );
   }
-  addAsset(asset: MediaAsset, whiteboard = false): void {
+  showPanel(name: "media" | "titles" | "projects" | "whiteboard"): void {
+    if (this.penBoard()) {
+      this.penBoard.set("");
+      this.draw();
+    }
+    this.panel.set(name);
+    if (this.tools) this.tools.nativeElement.scrollTop = 0;
+  }
+  focusBoard(c: Clip): void {
+    this.select(c.id);
+    this.showPanel("whiteboard");
+    this.seek(c.start + c.duration * 0.75);
+    const scroll = this.timelineScroll?.nativeElement;
+    if (scroll) scroll.scrollLeft = Math.max(0, c.start * this.zoom() - 20);
+  }
+  async uploadBoards(
+    event: Event,
+    mode: "new" | "append" | "background",
+  ): Promise<void> {
+    const input = event.target as HTMLInputElement;
+    const files = Array.from(input.files ?? []);
+    input.value = "";
+    if (!files.length || !this.operationAllowed()) return;
+    const additions: MediaAsset[] = [];
+    this.pause();
+    this.busy.set(true);
+    try {
+      for (const file of files) {
+        if (!file.type.startsWith("image/"))
+          throw new Error("Choose images for the whiteboard.");
+        additions.push(await this.library.import(file));
+      }
+    } catch (error) {
+      this.notify(error);
+      return;
+    } finally {
+      this.busy.set(false);
+    }
+    if (!this.destroyed) this.addBoards(additions, mode, additions);
+  }
+  addBoards(
+    assets: MediaAsset[],
+    mode: "new" | "append" | "background" = "new",
+    additions: MediaAsset[] = [],
+  ): void {
+    if (!this.operationAllowed() || this.drag) return;
+    const selected = this.selected();
+    if (mode !== "new") {
+      if (selected?.kind !== "whiteboard" || this.selectedLocked()) return;
+      const ids = [...(selected.mediaIds ?? []), ...assets.map((a) => a.id)];
+      const next =
+        mode === "append"
+          ? { ...selected, mediaId: ids[0], mediaIds: ids }
+          : {
+              ...selected,
+              whiteboardBackgroundMediaId: assets[0].id,
+              transparentBoard: false,
+            };
+      this.change((p) => ({
+        ...p,
+        media: [...p.media, ...additions],
+        clips: p.clips.map((c) => (c.id === selected.id ? next : c)),
+      }));
+      this.focusBoard(next);
+      return;
+    }
+    const track = this.targetTrack("whiteboard");
+    if (!track || track.hidden) {
+      this.message.set(
+        "Select a visible, unlocked video track for your scenes.",
+      );
+      return;
+    }
+    let cursor = Math.max(
+      this.playhead(),
+      ...this.clipsFor(track.id).map((c) => c.start + c.duration),
+    );
+    const groups =
+      this.groupImages() || !assets.length ? [assets] : assets.map((a) => [a]);
+    const boards = groups.map((group) => {
+      const board = newClip(
+        "whiteboard",
+        track.id,
+        cursor,
+        clamp(this.sceneSeconds(), 0.1, 3600),
+      );
+      if (selected?.kind === "whiteboard")
+        Object.assign(board, boardAppearance(selected));
+      board.name =
+        group.length === 1
+          ? group[0].name
+          : group.length
+            ? group.length + " images"
+            : "Drawing";
+      board.mediaIds = group.map((a) => a.id);
+      board.mediaId = board.mediaIds[0];
+      cursor += board.duration;
+      return board;
+    });
+    this.change((p) => ({
+      ...p,
+      media: [...p.media, ...additions],
+      clips: [...p.clips, ...boards],
+    }));
+    this.focusBoard(boards[0]);
+    if (!assets.length) this.togglePen();
+  }
+  drawOverClip(c: Clip): void {
+    if (!this.operationAllowed() || this.selectedLocked() || this.drag) return;
+    const p = this.project();
+    const index = p.tracks.findIndex((t) => t.id === c.trackId);
+    if (index < 0 || p.tracks[index].hidden) {
+      this.message.set("Show the source track before drawing over it.");
+      return;
+    }
+    const available = p.tracks
+      .slice(index + 1)
+      .find(
+        (t) =>
+          t.kind === "visual" &&
+          t.name !== "Titles" &&
+          !t.hidden &&
+          !t.locked &&
+          !p.clips.some(
+            (other) =>
+              other.trackId === t.id &&
+              other.start < c.start + c.duration &&
+              other.start + other.duration > c.start,
+          ),
+      );
+    const track =
+      available ?? newTrack("Drawing " + (this.boards().length + 1));
+    const board = newClip("whiteboard", track.id, c.start, c.duration);
+    board.name = "Drawing over " + c.name;
+    board.transparentBoard = true;
+    this.change((project) => {
+      if (!available) project.tracks.splice(index + 1, 0, track);
+      project.clips.push(board);
+      return project;
+    });
+    this.focusBoard(board);
+    this.togglePen();
+  }
+  convertImage(): void {
+    const clip = this.selected();
+    if (clip?.kind !== "image" || !clip.mediaId || this.selectedLocked())
+      return;
+    const board: Clip = {
+      ...clip,
+      kind: "whiteboard",
+      mediaIds: [clip.mediaId],
+      inPoint: 0,
+    };
+    this.change((p) => ({
+      ...p,
+      clips: p.clips.map((c) => (c.id === board.id ? board : c)),
+    }));
+    this.focusBoard(board);
+  }
+  editBoardImages(index: number, direction: -1 | 0 | 1): void {
+    const c = this.selected();
+    if (c?.kind !== "whiteboard" || this.selectedLocked()) return;
+    const ids = [...(c.mediaIds ?? [])];
+    if (!ids[index] || !ids[index + direction]) return;
+    const [item] = ids.splice(index, 1);
+    if (direction) ids.splice(index + direction, 0, item);
+    const next = {
+      ...c,
+      mediaIds: ids,
+      mediaId: ids[0],
+      name:
+        ids.length > 1
+          ? ids.length + " images"
+          : (this.images().find((a) => a.id === ids[0])?.name ?? "Drawing"),
+    };
+    this.change((p) => ({
+      ...p,
+      clips: p.clips.map((x) => (x.id === c.id ? next : x)),
+    }));
+    this.seek(c.start + c.duration * 0.98);
+  }
+  setBoardTheme(id: string): void {
+    const board = this.selected();
+    if (board?.kind !== "whiteboard" || this.selectedLocked()) return;
+    const style = whiteboardStyle(id);
+    this.change((p) => ({
+      ...p,
+      clips: p.clips.map((c) =>
+        c.id === board.id
+          ? {
+              ...c,
+              whiteboardBackground: style.base,
+              whiteboardPattern: style.pattern,
+              whiteboardAccent: style.accent,
+              whiteboardBackgroundMediaId: undefined,
+              transparentBoard: false,
+            }
+          : c,
+      ),
+    }));
+  }
+  styleAllBoards(): void {
+    const board = this.selected();
+    if (board?.kind !== "whiteboard" || this.selectedLocked()) return;
+    this.change((p) => ({
+      ...p,
+      clips: p.clips.map((c) =>
+        c.kind === "whiteboard" &&
+        !p.tracks.find((t) => t.id === c.trackId)?.locked
+          ? { ...c, ...boardAppearance(board) }
+          : c,
+      ),
+    }));
+  }
+  fitBoards(): void {
+    const c = this.selected();
+    if (c?.kind !== "whiteboard" || this.selectedLocked()) return;
+    try {
+      const clips = fitBoardsToAudio(this.project(), c.trackId);
+      this.change((p) => ({ ...p, clips }));
+      this.seek(0);
+    } catch (error) {
+      this.notify(error);
+    }
+  }
+  togglePen(): void {
+    const c = this.selected();
+    if (c?.kind !== "whiteboard" || this.selectedLocked()) return;
+    if (this.penBoard()) {
+      this.seek(c.start + c.duration - 0.00001);
+      return;
+    }
+    if (this.project().tracks.find((t) => t.id === c.trackId)?.hidden) {
+      this.message.set("Show this track before drawing.");
+      return;
+    }
+    this.seek(c.start + c.duration * 0.5);
+    this.penBoard.set(c.id);
+    this.draw();
+  }
+  private inkPoint(c: Clip, event: PointerEvent): [number, number] {
+    const canvas = this.preview.nativeElement;
+    const rect = canvas.getBoundingClientRect();
+    return boardPoint(
+      c,
+      this.playhead(),
+      (event.clientX - rect.left) / rect.width,
+      (event.clientY - rect.top) / rect.height,
+      canvas.width / canvas.height,
+    );
+  }
+  previewClip(c: Clip): void {
+    this.seek(c.start);
+    void this.togglePlayback(c.start + c.duration);
+  }
+  addAsset(asset: MediaAsset): void {
     const track = this.targetTrack(asset.kind);
     if (!track) {
       this.message.set("Unlock a compatible track or add a new track.");
@@ -635,33 +929,21 @@ export class VideoEditorComponent implements AfterViewInit, OnDestroy {
       0,
       ...this.clipsFor(track.id).map((c) => c.start + c.duration),
     );
-    this.placeAsset(
-      asset,
-      track.id,
-      Math.max(this.playhead(), end),
-      whiteboard,
-    );
+    this.placeAsset(asset, track.id, Math.max(this.playhead(), end));
   }
   private placeAsset(
     asset: MediaAsset,
     trackId?: string,
     start = this.playhead(),
-    whiteboard = false,
   ): Clip | undefined {
     const track = this.targetTrack(asset.kind, trackId);
     if (!track) {
       this.message.set("Unlock a compatible track or add a new track.");
       return;
     }
-    const c = newClip(
-      whiteboard && asset.kind === "image" ? "whiteboard" : asset.kind,
-      track.id,
-      start,
-      asset.duration,
-    );
+    const c = newClip(asset.kind, track.id, start, asset.duration);
     c.mediaId = asset.id;
     c.name = asset.name;
-    if (c.kind === "whiteboard") c.mediaIds = [asset.id];
     this.change((p) => ({ ...p, clips: [...p.clips, c] }));
     this.select(c.id);
     this.seek(c.start);
@@ -721,7 +1003,7 @@ export class VideoEditorComponent implements AfterViewInit, OnDestroy {
     }
     this.change((p) => ({ ...p, clips: [...p.clips, c] }));
     this.select(c.id);
-    this.panel.set("titles");
+    this.showPanel("titles");
   }
   addShape(kind: "shape" | "color"): void {
     const track = this.targetTrack(kind);
@@ -782,6 +1064,17 @@ export class VideoEditorComponent implements AfterViewInit, OnDestroy {
       tracks: p.tracks.filter((t) => t.id !== track.id),
     }));
   }
+  setSourceOut(clip: Clip, input: HTMLInputElement): void {
+    const end = input.valueAsNumber;
+    if (Number.isFinite(end) && end > clip.inPoint)
+      this.updateClip("duration", roundTime((end - clip.inPoint) / clip.speed));
+    input.value = String(
+      roundTime(
+        clip.inPoint +
+          (this.selected()?.duration ?? clip.duration) * clip.speed,
+      ),
+    );
+  }
   updateClip(key: keyof Clip, value: unknown): void {
     const c = this.selected();
     if (!c || this.selectedLocked()) return;
@@ -789,6 +1082,7 @@ export class VideoEditorComponent implements AfterViewInit, OnDestroy {
     const numeric: Partial<Record<keyof Clip, [number, number]>> = {
       start: [0, 86400],
       duration: [1 / 60, 86400],
+      revealDuration: [0, 86400],
       inPoint: [0, 86400],
       speed: [0.25, 4],
       x: [-200, 300],
@@ -1110,6 +1404,7 @@ export class VideoEditorComponent implements AfterViewInit, OnDestroy {
     );
   }
   seek(time: number | string): void {
+    this.penBoard.set("");
     this.pause();
     this.playhead.set(clamp(Number(time), 0, this.duration()));
     this.draw();
@@ -1117,7 +1412,12 @@ export class VideoEditorComponent implements AfterViewInit, OnDestroy {
   frameStep(direction: number): void {
     this.seek(this.playhead() + direction / this.project().settings.fps);
   }
-  async togglePlayback(): Promise<void> {
+  async togglePlayback(end?: number): Promise<void> {
+    if (this.penBoard()) {
+      const board = this.selected();
+      this.penBoard.set("");
+      if (board?.kind === "whiteboard") this.seek(board.start);
+    }
     if (this.playing()) {
       this.pause();
       return;
@@ -1126,8 +1426,10 @@ export class VideoEditorComponent implements AfterViewInit, OnDestroy {
     if (this.playhead() >= this.duration() - 0.001) this.playhead.set(0);
     const token = ++this.playToken;
     const from = this.playhead();
+    this.previewEnd = end;
     try {
       await this.library.prepare(this.project());
+      if (token !== this.playToken || this.destroyed) return;
       const context = new AudioContext();
       this.audioContext = context;
       await context.suspend();
@@ -1137,7 +1439,7 @@ export class VideoEditorComponent implements AfterViewInit, OnDestroy {
         context,
         context.destination,
         from,
-        this.duration(),
+        end ?? this.duration(),
         context.currentTime,
       );
       if (token !== this.playToken || this.destroyed) {
@@ -1150,6 +1452,7 @@ export class VideoEditorComponent implements AfterViewInit, OnDestroy {
       }
       this.sounds = sounds;
       await context.resume();
+      if (token !== this.playToken || this.destroyed) return;
       this.playing.set(true);
       this.playbackOrigin = performance.now() - from * 1000;
       this.tick();
@@ -1176,15 +1479,20 @@ export class VideoEditorComponent implements AfterViewInit, OnDestroy {
   }
   private tick = (): void => {
     if (!this.playing()) return;
+    const stop = this.previewEnd ?? this.duration();
     const time = Math.min(
-      this.duration(),
+      stop,
       (performance.now() - this.playbackOrigin) / 1000,
     );
-    this.playhead.set(time);
+    this.playhead.set(
+      this.previewEnd !== undefined && time >= stop
+        ? Math.max(0, stop - 0.00001)
+        : time,
+    );
     this.draw();
-    if (time >= this.duration()) {
+    if (time >= stop) {
       this.pause();
-      if (this.loop()) {
+      if (this.loop() && this.previewEnd === undefined) {
         this.playhead.set(0);
         void this.togglePlayback();
       }
@@ -1195,14 +1503,36 @@ export class VideoEditorComponent implements AfterViewInit, OnDestroy {
   draw(): void {
     const canvas = this.preview?.nativeElement;
     if (!canvas || this.destroyed) return;
-    const p = this.project();
+    let p = this.project();
+    const selected = this.selected();
+    if (
+      this.penBoard() &&
+      (!selected ||
+        selected.kind !== "whiteboard" ||
+        selected.id !== this.penBoard() ||
+        this.selectedLocked() ||
+        p.tracks.some((t) => t.id === selected.trackId && t.hidden) ||
+        !isActive(selected, this.playhead()))
+    )
+      this.penBoard.set("");
+    const ink = this.ink;
+    if (ink)
+      p = {
+        ...p,
+        clips: p.clips.map((c) =>
+          c.id === ink.id
+            ? { ...c, boardInk: [...(c.boardInk ?? []), ink.stroke] }
+            : c,
+        ),
+      };
     if (canvas.width !== p.settings.width) canvas.width = p.settings.width;
     if (canvas.height !== p.settings.height) canvas.height = p.settings.height;
     this.compositor.draw(
       p,
-      Math.min(this.playhead(), Math.max(0, this.duration() - 0.000001)),
+      Math.min(this.playhead(), Math.max(0, this.duration() - 0.00001)),
       canvas,
       liveSources(this.library, this.playhead(), this.playing()),
+      this.penBoard(),
     );
     const active = new Set(
       p.clips
@@ -1285,6 +1615,21 @@ export class VideoEditorComponent implements AfterViewInit, OnDestroy {
       return;
     event.preventDefault();
     this.pause();
+    if (this.penBoard() === c.id) {
+      if (this.ink) return;
+      this.preview.nativeElement.setPointerCapture(event.pointerId);
+      this.ink = {
+        id: c.id,
+        pointer: event.pointerId,
+        stroke: {
+          color: this.penColor(),
+          width: this.penWidth(),
+          points: [this.inkPoint(c, event)],
+        },
+      };
+      this.draw();
+      return;
+    }
     this.drag = {
       type: "canvas",
       before: this.snapshot(),
@@ -1299,6 +1644,18 @@ export class VideoEditorComponent implements AfterViewInit, OnDestroy {
   @HostListener("window:pointermove", ["$event"]) movePointer(
     event: PointerEvent,
   ): void {
+    const ink = this.ink;
+    const board = this.selected();
+    if (ink && ink.pointer === event.pointerId && board?.id === ink.id) {
+      const point = this.inkPoint(board, event);
+      const points = ink.stroke.points;
+      const last = points[points.length - 1];
+      if (Math.hypot(point[0] - last[0], point[1] - last[1]) > 0.0005) {
+        points.push(point);
+        this.draw();
+      }
+      return;
+    }
     const drag = this.drag;
     if (!drag) return;
     const dx = event.clientX - drag.x,
@@ -1402,7 +1759,29 @@ export class VideoEditorComponent implements AfterViewInit, OnDestroy {
     });
     this.draw();
   }
-  @HostListener("window:pointerup") finishDrag(): void {
+  @HostListener("window:pointerup", ["$event"]) finishDrag(
+    event: PointerEvent,
+  ): void {
+    const ink = this.ink;
+    if (ink && ink.pointer === event.pointerId) {
+      this.ink = undefined;
+      const board = this.selected();
+      if (
+        board?.id === ink.id &&
+        this.penBoard() === ink.id &&
+        !this.selectedLocked()
+      )
+        this.change((p) => ({
+          ...p,
+          clips: p.clips.map((c) =>
+            c.id === ink.id
+              ? { ...c, boardInk: [...(c.boardInk ?? []), ink.stroke] }
+              : c,
+          ),
+        }));
+      else this.draw();
+      return;
+    }
     const drag = this.drag;
     if (!drag) return;
     this.drag = undefined;
@@ -1416,6 +1795,10 @@ export class VideoEditorComponent implements AfterViewInit, OnDestroy {
     }
   }
   @HostListener("window:pointercancel") cancelDrag(): void {
+    if (this.ink) {
+      this.ink = undefined;
+      this.draw();
+    }
     if (this.drag) {
       this.project.set(this.drag.before);
       this.drag = undefined;
@@ -1530,10 +1913,12 @@ export class VideoEditorComponent implements AfterViewInit, OnDestroy {
         );
     }, "image/png");
   }
-  openExport(): void {
+  openExport(clip?: Clip): void {
     this.pause();
-    this.exportStart.set(0);
-    this.exportEnd.set(this.duration());
+    this.penBoard.set("");
+    this.draw();
+    this.exportStart.set(clip?.start ?? 0);
+    this.exportEnd.set(clip ? clip.start + clip.duration : this.duration());
     this.exportOpen.set(true);
   }
   async exportVideo(): Promise<void> {
@@ -1629,10 +2014,10 @@ export class VideoEditorComponent implements AfterViewInit, OnDestroy {
     }
   }
   async openProjects(): Promise<void> {
-    this.panel.set("projects");
+    this.showPanel("projects");
     try {
       this.projects.set(await this.store.list());
-      this.legacyProjects.set(await new ProjectStore().list());
+      this.legacyProjects.set(await this.legacyStore.list());
     } catch (e) {
       this.notify(e);
     }
@@ -1752,9 +2137,11 @@ export class VideoEditorComponent implements AfterViewInit, OnDestroy {
       }
       this.adopt(p);
       await this.persist();
-      this.panel.set("media");
+      const first = this.boards()[0];
+      if (first) this.focusBoard(first);
+      else this.showPanel("media");
       this.message.set(
-        "Whiteboard project imported. The original is still available in Whiteboard & Cutter.",
+        "Whiteboard scenes imported as an editable copy. Your original is unchanged.",
       );
     } catch (e) {
       this.notify(e);
@@ -1974,6 +2361,7 @@ export class VideoEditorComponent implements AfterViewInit, OnDestroy {
     } else if (key === "escape") {
       this.selection.set([]);
       this.cancelDrag();
+      this.draw();
     }
   }
 }

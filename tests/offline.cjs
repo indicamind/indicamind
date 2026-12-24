@@ -78,6 +78,18 @@ const mime = {
         .querySelector(".save-status")
         ?.textContent.includes("Saved on this device"),
     );
+    await page.getByRole("button", { name: "Whiteboard", exact: true }).click();
+    await page.getByLabel("Import whiteboard images").setInputFiles({
+      name: "offline.svg",
+      mimeType: "image/svg+xml",
+      buffer: Buffer.from(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><circle cx="50" cy="50" r="50" fill="blue"/></svg>',
+      ),
+    });
+    await page.locator(".board-scene").waitFor();
+    await page
+      .getByRole("button", { name: "Go to beginning", exact: true })
+      .click();
     await page.getByRole("button", { name: "Create", exact: true }).click();
     await page.locator('[data-preset="title"]').click();
     await page
@@ -108,7 +120,8 @@ const mime = {
     await page.waitForFunction(
       () => !!document.querySelector(".timeline-clip"),
     );
-    assert.equal(await page.locator(".timeline-clip").count(), 1);
+    assert.equal(await page.locator(".timeline-clip").count(), 2);
+    assert.equal(await page.locator(".clip-whiteboard").count(), 1);
     const backupPromise = page.waitForEvent("download");
     await page
       .getByRole("button", { name: "Backup", exact: false })

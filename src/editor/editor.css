@@ -239,23 +239,6 @@ label:has(input[type="range"]):focus-within {
   background: #111722;
   border-bottom: 1px solid var(--line);
 }
-.workspace-links {
-  display: flex;
-  align-items: center;
-  gap: 24px;
-  font-size: 10px;
-}
-.workspace-active {
-  color: #c9baff;
-  line-height: 42px;
-  border-bottom: 2px solid var(--accent);
-}
-.workspace-links a {
-  color: var(--muted);
-}
-.workspace-links a:hover {
-  color: var(--text);
-}
 .workspace-meta {
   display: flex;
   align-items: center;
@@ -302,9 +285,7 @@ label:has(input[type="range"]):focus-within {
   height: 45px;
   display: flex;
   align-items: stretch;
-  padding: 0 14px;
-  gap: 18px;
-  border-bottom: 1px solid var(--line);
+  gap: 26px;
 }
 .panel-tabs button {
   padding: 0;
@@ -766,6 +747,137 @@ label:has(input[type="range"]):focus-within {
 .storage-usage {
   font-variant-numeric: tabular-nums;
 }
+.board-tools h3 {
+  font-size: 11px;
+  color: #b9c2d6;
+  margin: 18px 0 9px;
+}
+.board-selection {
+  border-block: 1px solid var(--line);
+  margin-top: 14px;
+  padding-bottom: 14px;
+}
+.board-selection > .outline-button,
+.board-settings > .outline-button,
+.convert-board {
+  width: 100%;
+  margin-top: 10px;
+}
+.board-new,
+.board-buttons,
+.board-image,
+.board-scene {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 9px;
+  min-width: 0;
+}
+.board-new > button,
+.board-buttons > button {
+  flex: 1 1 auto;
+  padding-inline: 5px;
+}
+.board-new label {
+  font-size: 10px;
+  color: #b9c2d6;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.board-new input {
+  width: 49px;
+  padding: 7px 4px;
+}
+.board-tools .check-row,
+.board-settings .check-row {
+  color: #b9c2d6;
+  font-size: 10px;
+}
+.board-image img {
+  width: 31px;
+  height: 31px;
+  object-fit: contain;
+  background: #0e131f;
+  border-radius: 4px;
+}
+.board-image .outline-button {
+  min-height: 27px;
+  padding: 4px 7px;
+}
+.board-scene {
+  width: 100%;
+  padding: 9px;
+  background: #1b2231;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  text-align: left;
+}
+.board-scene span,
+.board-scene small {
+  color: #acb6cd;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.board-scene.current,
+.board-scene:hover,
+.board-buttons .drawing {
+  border-color: #8973dc;
+  color: #d5caff;
+  background: #2c2845;
+}
+.board-image span,
+.board-scene strong {
+  font-size: 10px;
+  font-weight: 500;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  flex: 1;
+  min-width: 0;
+}
+.board-palettes {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 14px;
+}
+.board-palettes button {
+  height: 29px;
+  border-radius: 5px;
+  border: 1px solid #ffffff33;
+  font-size: 16px;
+}
+.board-palettes button:hover {
+  outline: 2px solid var(--accent);
+}
+.pen-active {
+  cursor: crosshair;
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.drawing-label {
+  pointer-events: none;
+  position: absolute;
+  top: 7px;
+  left: 7px;
+  font-size: 10px;
+  color: white;
+  padding: 6px 9px;
+  border-radius: 5px;
+  background: #302654c9;
+}
+.start-board {
+  border: none;
+  background: none;
+  color: #c9bbff;
+  font-size: 11px;
+  padding: 10px 8px;
+}
+.start-board:hover {
+  text-decoration: underline;
+}
+
 .preview-panel {
   min-width: 0;
   padding: 0 22px;
@@ -804,6 +916,7 @@ label:has(input[type="range"]):focus-within {
   font-variant-numeric: tabular-nums;
 }
 .preview-stage {
+  container-type: size;
   position: relative;
   display: flex;
   align-items: center;
@@ -2140,10 +2253,7 @@ label:has(input[type="range"]):focus-within {
   .workspace-bar {
     padding-inline: 14px;
   }
-  .workspace-links {
-    gap: 16px;
-    font-size: 9px;
-  }
+
   .workspace-meta {
     gap: 10px;
   }
@@ -2188,8 +2298,10 @@ label:has(input[type="range"]):focus-within {
   }
   .panel-tabs {
     height: 40px;
-    padding-inline: 16px;
-    gap: 23px;
+    gap: clamp(10px, 3.4vw, 20px);
+  }
+  .panel-tabs span {
+    display: none;
   }
   .panel-content {
     padding: 14px 16px;
@@ -2535,7 +2647,6 @@ label:has(input[type="range"]):focus-within {
     flex-direction: column;
     min-height: 0;
   }
-  .panel-tabs,
   .inspector-heading {
     flex-shrink: 0;
   }
@@ -2564,5 +2675,17 @@ label:has(input[type="range"]):focus-within {
     height: clamp(230px, 30dvh, 324px);
     max-height: 324px;
     min-height: 0;
+  }
+}
+
+@container (max-height: 255px) {
+  .preview-empty .empty-play {
+    display: none;
+  }
+  .preview-empty p {
+    font-size: 19px;
+  }
+  .preview-empty .primary {
+    margin-top: 12px;
   }
 }

@@ -39,23 +39,11 @@ export interface SavedAudioTrack {
   duration: number;
 }
 
+/** Existing whiteboard projects are import sources only. Writes go to EditorStore. */
 export class ProjectStore {
   private readonly databaseName = "scribble-studio";
   private readonly storeName = "projects";
   private connection?: Promise<IDBDatabase>;
-
-  async load(id = "local-project"): Promise<SavedProject | undefined> {
-    const db = await this.open();
-    return new Promise((resolve, reject) => {
-      const request = db
-        .transaction(this.storeName, "readonly")
-        .objectStore(this.storeName)
-        .get(id);
-      request.onsuccess = () =>
-        resolve(request.result as SavedProject | undefined);
-      request.onerror = () => reject(request.error);
-    });
-  }
 
   async list(): Promise<SavedProject[]> {
     const db = await this.open();
@@ -71,46 +59,6 @@ export class ProjectStore {
           ),
         );
       request.onerror = () => reject(request.error);
-    });
-  }
-
-  async delete(id: string): Promise<void> {
-    const db = await this.open();
-    return new Promise((resolve, reject) => {
-      const transaction = db.transaction(this.storeName, "readwrite");
-      transaction.objectStore(this.storeName).delete(id);
-      transaction.oncomplete = () => resolve();
-      transaction.onerror = () => reject(transaction.error);
-      transaction.onabort = () =>
-        reject(
-          transaction.error ?? new Error("Project deletion was interrupted"),
-        );
-    });
-  }
-
-  async save(project: SavedProject): Promise<void> {
-    const db = await this.open();
-    return new Promise((resolve, reject) => {
-      const transaction = db.transaction(this.storeName, "readwrite");
-      transaction.objectStore(this.storeName).put(project);
-      transaction.oncomplete = () => resolve();
-      transaction.onerror = () => reject(transaction.error);
-      transaction.onabort = () =>
-        reject(transaction.error ?? new Error("Project save was interrupted"));
-    });
-  }
-
-  async clear(): Promise<void> {
-    const db = await this.open();
-    return new Promise((resolve, reject) => {
-      const transaction = db.transaction(this.storeName, "readwrite");
-      transaction.objectStore(this.storeName).delete("local-project");
-      transaction.oncomplete = () => resolve();
-      transaction.onerror = () => reject(transaction.error);
-      transaction.onabort = () =>
-        reject(
-          transaction.error ?? new Error("Project deletion was interrupted"),
-        );
     });
   }
 

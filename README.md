@@ -1,6 +1,6 @@
 # Indica Mind / Indica Studio
 
-Indica Mind is a static Angular portfolio with **Indica Studio**, a local video editor, at `/video-editor`. The original whiteboard composer and video cutter are at `/video-editor/whiteboard`. Existing bookmarks under `/whiteboard-video` redirect to the corresponding new routes.
+Indica Mind is a static Angular portfolio with **Indica Studio**, a local video editor, at `/video-editor`. Video, drawing, whiteboard scenes and trimming share one preview, timeline and export window. Earlier bookmarks for `/whiteboard-video`, `/whiteboard-video/whiteboard` and `/video-editor/whiteboard` open the same editor.
 
 The editor has no backend, accounts, telemetry, cloud storage, or remote media processing. It uses browser IndexedDB, Canvas, Web Audio, WebCodecs, MediaRecorder, and Mediabunny. Imported files stay on the device.
 
@@ -15,6 +15,16 @@ npm start
 
 Open <http://127.0.0.1:4300/video-editor>. Both the portfolio and editor use this one static development server. `npm run dev` is an alias.
 
+## Working with whiteboards and video
+
+1. Choose **Whiteboard → Images to whiteboard** to append one scene per image to your selected video track. Check **Combine images on one board** to reveal several images in sequence in one scene. Choose **Draw a scene** to start with a blank board.
+2. Select a scene to add or reorder images. Use **Draw on preview** to sketch with a mouse, pen or touch. Undo removes a stroke. Replay shows the images followed by your drawing. The preview displays the full board while the pen is active.
+3. Select footage or an image and choose **Draw over selected clip** to add a transparent board on a higher track with matching timing. The source stays editable. You can also turn a still image into a whiteboard scene in place.
+4. Use the inspector to change the paper, custom background, hand, transparency and reveal time. A shorter reveal leaves the finished artwork visible. **Fit this track’s boards to audio** adjusts the scene durations up to the last audio clip’s end, preserving gaps and the length of other footage. Separate overlapping clips on the track first.
+5. Cut video with the timeline handles or the inspector’s source in and out fields. **Preview cut** and **Export range** use that clip’s time span with the other visible and audible layers included. **Export film** defaults to the whole project.
+
+Use **Projects → Your whiteboard projects** to import an editable copy from the old whiteboard store. Originals stay untouched in this browser.
+
 ## Editing
 
 - **Media library:** import multiple video, image, and audio files; search and filter; drag media onto tracks or add from the library. Originals are preserved.
@@ -25,7 +35,6 @@ Open <http://127.0.0.1:4300/video-editor>. Both the portfolio and editor use thi
 - **Effects and motion:** brightness, contrast, saturation, blur, look presets, visual fades, overlapping cross dissolves, motion presets, and transform/opacity keyframes.
 - **Audio:** overlapping tracks, real waveforms, per-clip volume, mute, pan, fades, source trim, and speed. Video audio can be detached to an audio track. Preview and export use the same audio scheduling rules. Playback-rate changes also affect pitch.
 - **Capture:** record microphone narration, camera video, or the screen with available system audio and an optional microphone. Browser permission is required. Recordings become local source media and timeline clips.
-- **Whiteboard:** add a hand-and-pencil reveal from an image; import copies of existing whiteboard projects, including multi-image pages, custom backgrounds, video inserts, and narration. Original projects remain intact in the separate whiteboard workspace.
 - **Project management:** independently autosaved local projects, undo/redo history, portable `.ivideo` backups containing all source media and edits, and backup restore as a new project.
 - **Output:** landscape, portrait, square, social, classic, and 4K canvases; 24/25/30/60 fps; PNG frame snapshots; WebM or MP4 export, adjustable bitrate, export ranges, progress, and cancellation. A shared compositor renders preview and export.
 
@@ -86,7 +95,8 @@ For a subdirectory, use `npm run build -- --base-href /your-subdirectory/` and c
 - `src/editor/media.ts`: local decoding, media lifecycle, waveforms, and audio scheduling.
 - `src/editor/exporter.ts`: offline and real-time export with cancellation and resource cleanup.
 - `src/editor/storage.ts`: IndexedDB and portable backups.
-- `src/whiteboard/`: original whiteboard/cutter tools and legacy project storage.
+- `src/editor/whiteboard.ts` handles board coordinates, styles and narration timing.
+- `src/whiteboard/project-store.ts` reads earlier whiteboard projects for import.
 - `src/portfolio/`: portfolio content and styles.
 - `scripts/prepare-offline.cjs`, `public/sw.js`: production offline shell.
 - `tests/`: math, browser, project compatibility, and offline checks.
